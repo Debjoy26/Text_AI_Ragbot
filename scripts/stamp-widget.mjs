@@ -16,6 +16,7 @@ if (!/^\d+\.\d+\.\d+/.test(version)) {
   process.exit(1);
 }
 copyFileSync(join(dir, "widget.js"), join(dir, `widget-${version}.js`));
+copyFileSync(join(dir, "..", "demo.html"), join(dir, "demo.html")); // local preview only, never uploaded to the CDN
 writeFileSync(
   join(dir, "channel.json"),
   JSON.stringify({ channel: "v1", version, file: `widget-${version}.js`, builtAt: new Date().toISOString() }, null, 2),

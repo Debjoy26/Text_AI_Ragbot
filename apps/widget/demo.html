@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RAGbot widget demo</title>
+    <style>body { font-family: system-ui; max-width: 640px; margin: 40px auto; padding: 0 16px; }</style>
+  </head>
+  <body>
+    <h1>My website (demo)</h1>
+    <p>This page pretends to be a client website. The chat bubble at bottom-right is the RAGbot widget.</p>
+    <p>Open this page as <code>demo.html?bot=&lt;BOT_ID&gt;</code> after provisioning a bot and adding <code>localhost</code> as an allowed origin.</p>
+    <script
+      src="./widget.js"
+      data-bot="DEMO"
+      data-cdn="http://localhost:3000"
+      data-api="http://localhost:3000"
+      defer
+    ></script>
+  </body>
+</html>

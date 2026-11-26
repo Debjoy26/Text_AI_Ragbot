@@ -20,15 +20,14 @@ interface BootArgs {
 }
 
 export function resolveBootArgs(script: HTMLScriptElement): BootArgs | null {
-  const botId = script.dataset.bot;
+  const params = new URLSearchParams(window.location.search);
+  const fromTag = script.dataset.bot;
+  const botId = fromTag && fromTag !== "DEMO" ? fromTag : params.get("bot");
   if (!botId) return null;
   const src = new URL(script.src, window.location.href);
-  return {
-    botId,
-    cdnBase: script.dataset.cdn ?? src.origin,
-    apiBase: script.dataset.api ?? src.origin.replace("cdn.", "api."),
-    challenge: script.dataset.challenge,
-  };
+  const api = params.get("api") ?? script.dataset.api ?? src.origin.replace("cdn.", "api.");
+  const cdn = params.get("cdn") ?? script.dataset.cdn ?? src.origin;
+  return { botId, cdnBase: cdn, apiBase: api, challenge: script.dataset.challenge };
 }
 
 export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<void> {

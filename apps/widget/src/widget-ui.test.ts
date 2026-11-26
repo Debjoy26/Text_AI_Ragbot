@@ -52,6 +52,27 @@ describe("widget UI", () => {
     expect(missing).toBeNull();
   });
 
+  it("lets query params override snippet attrs (demos, staging checks)", () => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.example.com/v1/widget.js";
+    script.dataset.bot = "w_tag";
+    history.replaceState(null, "", "/demo.html?bot=w_query&api=https://api.staging.example");
+    try {
+      // Tag value wins unless it is the DEMO placeholder.
+      expect(resolveBootArgs(script as HTMLScriptElement)).toMatchObject({
+        botId: "w_tag",
+        apiBase: "https://api.staging.example",
+      });
+      script.dataset.bot = "DEMO";
+      expect(resolveBootArgs(script as HTMLScriptElement)).toMatchObject({
+        botId: "w_query",
+        apiBase: "https://api.staging.example",
+      });
+    } finally {
+      history.replaceState(null, "", "/");
+    }
+  });
+
   it("announces offline/online transitions after boot", async () => {
     const manifest = {
       botId: "b1",
