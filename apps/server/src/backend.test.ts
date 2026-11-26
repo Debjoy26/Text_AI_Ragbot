@@ -107,6 +107,7 @@ describe("backend (pg write-through)", () => {
       tokensOut: 1000,
     });
     expect(log.some((q) => q.includes("INSERT INTO subscriptions"))).toBe(true);
+    expect(log.some((q) => q.includes("INSERT INTO tenants"))).toBe(true);
     expect(log.some((q) => q.includes("SET LOCAL app.tenant_id"))).toBe(true);
   });
 });

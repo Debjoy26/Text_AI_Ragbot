@@ -4,6 +4,7 @@ import {
   MessageRepo,
   OutboxRepo,
   SubscriptionRepo,
+  TenantRepo,
   UsageRepo,
   withTenantTx,
 } from "@ragbot/db";
@@ -135,6 +136,7 @@ export class Backend {
   }): Promise<void> {
     if (!this.pg) return;
     await withTenantTx(this.pg.pool, args.tenantId, async (db) => {
+      await TenantRepo.ensure(db, args.tenantId);
       await BotRepo.provision(db, args.tenantId, args.botId, args.publicWidgetId);
       await SubscriptionRepo.create(db, {
         botId: args.botId,

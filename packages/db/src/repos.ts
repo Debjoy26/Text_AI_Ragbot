@@ -10,6 +10,13 @@ export interface RowsDb extends TenantDb {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
+export const TenantRepo = {
+  /** Idempotent parent row: every tenant-scoped insert depends on it (bots, subscriptions, usage, ...). */
+  async ensure(db: RowsDb, tenantId: string): Promise<void> {
+    await db.query("INSERT INTO tenants (id) VALUES ($1) ON CONFLICT DO NOTHING", [tenantId]);
+  },
+};
+
 export interface BotRow {
   botId: string;
   tenantId: string;

@@ -8,6 +8,7 @@ import {
   OutboxRepo,
   RequestRepo,
   SubscriptionRepo,
+  TenantRepo,
   UsageRepo,
   type RowsDb,
 } from "./repos.js";
@@ -58,6 +59,14 @@ describe("pg repositories (fake client)", () => {
       paymentRef: null,
     });
     expect(log[0]).toContain("INSERT INTO subscriptions");
+  });
+
+  it("ensures the tenant parent row idempotently", async () => {
+    const log: string[] = [];
+    const db = fakeDb([], log);
+    await TenantRepo.ensure(db, "t");
+    expect(log[0]).toContain("INSERT INTO tenants");
+    expect(log[0]).toContain("ON CONFLICT DO NOTHING");
   });
 
   it("manages origins idempotently", async () => {
