@@ -108,8 +108,8 @@ export async function restoreDb(
   dir: string,
   opts: { confirm: string; targetLabel: string; allowProd?: boolean },
 ): Promise<string[]> {
-  if (opts.confirm !== "YES-RESTORE") {
-    throw new Error("restore refused: set confirm to YES-RESTORE explicitly");
+  if (opts.confirm !== "YES") {
+    throw new Error("restore refused: set RESTORE_CONFIRM=YES explicitly");
   }
   if (/prod/i.test(opts.targetLabel) && !opts.allowProd) {
     throw new Error("restore refused: target looks like production (set allowProd to override)");

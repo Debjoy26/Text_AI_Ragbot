@@ -36,7 +36,7 @@ describe("backup / verify / restore", () => {
       const chunks = JSON.parse(readFileSync(join(dir, "chunks.json"), "utf8")) as { embedding: unknown }[];
       expect(chunks[0].embedding).toBe("[0.1,0.2]");
       expect(verifyBackup(dir)).toEqual({ ok: true, errors: [] });
-      const restored = await restoreDb(db, dir, { confirm: "YES-RESTORE", targetLabel: "scratch" });
+      const restored = await restoreDb(db, dir, { confirm: "YES", targetLabel: "scratch" });
       expect(restored).toContain("tenants");
       expect(restored).toContain("chunks");
       expect(db.log.some((q) => q.includes("ON CONFLICT DO NOTHING"))).toBe(true);
@@ -50,11 +50,11 @@ describe("backup / verify / restore", () => {
     const dir = mkdtempSync(join(tmpdir(), "ragbot-backup-"));
     try {
       await backupDb(db, dir);
-      await expect(restoreDb(db, dir, { confirm: "no", targetLabel: "scratch" })).rejects.toThrow(/YES-RESTORE/);
-      await expect(restoreDb(db, dir, { confirm: "YES-RESTORE", targetLabel: "prod-primary" })).rejects.toThrow(/production/);
+      await expect(restoreDb(db, dir, { confirm: "no", targetLabel: "scratch" })).rejects.toThrow(/YES/);
+      await expect(restoreDb(db, dir, { confirm: "YES", targetLabel: "prod-primary" })).rejects.toThrow(/production/);
       writeFileSync(join(dir, "tenants.json"), "not json{");
       await expect(
-        restoreDb(db, dir, { confirm: "YES-RESTORE", targetLabel: "scratch" }),
+        restoreDb(db, dir, { confirm: "YES", targetLabel: "scratch" }),
       ).rejects.toThrow(/invalid/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -71,7 +71,7 @@ describe("backup / verify / restore", () => {
         JSON.stringify([{ id: "t1", 'x"); DROP TABLE tenants; --': 1 }]),
       );
       await expect(
-        restoreDb(db, dir, { confirm: "YES-RESTORE", targetLabel: "scratch" }),
+        restoreDb(db, dir, { confirm: "YES", targetLabel: "scratch" }),
       ).rejects.toThrow(/unsafe SQL identifier/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
