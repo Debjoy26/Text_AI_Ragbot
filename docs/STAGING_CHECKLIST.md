@@ -29,7 +29,7 @@
    - **No worker on staging:** the API process already runs the expiry/notice scheduler in-process (see `start()`); the dedicated worker service is a production-scale concern.
    - Confirm `/health` on the api URL.
 4. **Cloudflare:** DNS for `api/portal/console/cdn` staging subdomains, proxy on, Turnstile widget keys (test keys stay local). Purge rule: single-file purge on manifest/status paths.
-5. **Smoke:** `SMOKE_BASE_URL=<api> SMOKE_CLIENT_TOKEN=test-client:<uuid>:owner SMOKE_PROVIDER_TOKEN=test-provider SMOKE_ORIGIN=<staging-test-host> pnpm smoke` → expect `SMOKE PASS`. Paste the last 5 lines.
+5. **Smoke:** **PASS 27 Nov 2026 against `https://text-ai-ragbot.onrender.com`** — all 14 steps (request → approve → origin → session → ingest → grounded chat with citations → FAQ author/approve/publish → status active → suspend → 403 → restore). `SMOKE_CLIENT_TOKEN=test-client:<uuid>:owner`, provider `test-provider`.
 6. **Restore rehearsal:** restore the dump into an **empty scratch project** (`restoreDb` rules: per-table transactions, `YES-RESTORE`, prod-target block), verify row counts against the backup manifest + RLS spot-checks, point smoke at it read-only. Record date + duration in `ROADMAP_AND_STATUS.md`.
 7. **Spend alerts:** Gemini budget alert, Supabase/Render usage alerts at 70/90%. Screenshot or confirm.
 

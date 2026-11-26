@@ -11,7 +11,8 @@
     "lint": "eslint src --max-warnings=0",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "migrate": "node ./dist/cli.js",
-    "backup": "node ./dist/backup-cli.js"
+    "backup": "node ./dist/backup-cli.js",
+    "restore": "node ./dist/restore-cli.js"
   },
   "dependencies": {
     "pg": "^8.23.1"
