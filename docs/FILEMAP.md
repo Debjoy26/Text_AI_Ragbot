@@ -66,7 +66,7 @@
 | `src/backup.ts` | `backupDb` / `verifyBackup` / `restoreDb` (scratch-only, per-table rollback, prod-target block). |
 | `src/backup-cli.ts` | Real dump run (`pnpm backup [outdir]`): JSON-per-table + manifest + self-verify. |
 | `src/pg.ts` | `withTenantTx()` — transactions with `SET LOCAL app.tenant_id` (session pooler only, never transaction mode). |
-| `src/repos.ts` | PG repositories: Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox (tenant-bound SQL). |
+| `src/repos.ts` | PG repositories: Tenant/Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox (tenant-bound SQL). |
 | `src/repos.test.ts` / `src/pg.test.ts` | Repo SQL-shape tests + tenant-context/rollback tests (fake client; live run staging-gated). |
 | `src/*.test.ts` | Tenant guards, migration order + skip-if-applied, runner commit/rollback, backup round-trip + refusals, no-destructive-SQL guardrail (fake client). |
 | `package.json` / `tsconfig.json` / `eslint.config.mjs` | As above, plus `pg` driver dep and the `migrate` + `backup` scripts. |
