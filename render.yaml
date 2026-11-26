@@ -1,0 +1,72 @@
+# Render Blueprint — staging + production services (IaC is free on all plans).
+# Docs: docs/DEPLOYMENT_AND_OPERATIONS.md. One repo, four services.
+# Secrets are set in the Render dashboard (never in this file).
+
+services:
+  - type: web
+    name: ragbot-api
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm -r build
+    startCommand: pnpm --filter @ragbot/server start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_POOLER_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-2
+      - key: EMBEDDING_DIMENSIONS
+        value: "768"
+      - key: SESSION_SECRET
+        sync: false
+      - key: MANIFEST_SECRET
+        sync: false
+      - key: STORE_BACKEND
+        value: pg
+      - key: API_PUBLIC_BASE_URL
+        sync: false
+
+  - type: worker
+    name: ragbot-worker
+    runtime: node
+    plan: starter
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm -r build
+    # Same image, second process: pg-boss jobs on the SESSION pooler (never transaction mode).
+    startCommand: pnpm --filter @ragbot/server start:worker
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: SESSION_POOLER_URL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+
+  - type: web
+    name: ragbot-portal
+    runtime: static
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @ragbot/portal build
+    staticPublishPath: apps/portal/dist
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+
+  - type: web
+    name: ragbot-console
+    runtime: static
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @ragbot/console build
+    staticPublishPath: apps/console/dist
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

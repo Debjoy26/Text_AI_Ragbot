@@ -1,0 +1,64 @@
+/** Minimal client API wrapper. Staging: Google OAuth supplies the Bearer token; local dev pastes a test token. */
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+  ) {
+    super(code);
+  }
+}
+
+export function createClient(apiBase: string, token: string) {
+  async function call<T>(path: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(`${apiBase}${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init?.headers },
+    });
+    const body = (await res.json().catch(() => ({}))) as T & { code?: string };
+    if (!res.ok) throw new ApiError(res.status, (body as { code?: string }).code ?? `http-${res.status}`);
+    return body as T;
+  }
+  return {
+    createRequest: (profile: Record<string, unknown>, req: Record<string, unknown>) =>
+      call<{ tenantId: string; requestId: string }>("/c/requests", {
+        method: "POST",
+        body: JSON.stringify({ profile, ...req }),
+      }),
+    getRequest: (id: string) => call<{ request: { status: string } }>(`/c/requests/${id}`),
+    ingest: (botId: string, key: string, ingest: Record<string, unknown>) =>
+      call<{ job: { jobId: string; status: string } }>("/c/ingest", {
+        method: "POST",
+        body: JSON.stringify({ botId, key, ingest }),
+      }),
+    job: (jobId: string) => call<{ job: { status: string } }>(`/c/ingest/${jobId}`),
+    authorFaq: (botId: string, faq: Record<string, unknown>) =>
+      call<{ faq: { id: string } }>("/c/faqs", {
+        method: "POST",
+        body: JSON.stringify({ botId, faq }),
+      }),
+    approveFaq: (faqId: string) =>
+      call<{ faq: { status: string } }>(`/c/faqs/${faqId}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ disclosureConfirmed: true }),
+      }),
+    publish: (botId: string) =>
+      call<{ manifest: { version: number } }>("/c/manifests/publish", {
+        method: "POST",
+        body: JSON.stringify({ botId }),
+      }),
+    origins: (botId: string) => call<{ origins: string[] }>(`/c/bots/${botId}/origins`),
+    addOrigin: (botId: string, origin: string) =>
+      call<{ origins: string[] }>(`/c/bots/${botId}/origins`, {
+        method: "POST",
+        body: JSON.stringify({ origin }),
+      }),
+    subscription: (botId: string) =>
+      call<{ subscription: { status: string; plan: string; endAt: string } }>(
+        `/c/subscriptions?botId=${botId}`,
+      ),
+    unanswered: (botId: string) =>
+      call<{ unanswered: { q: string; at: string }[] }>(`/c/unanswered?botId=${botId}`),
+  };
+}
+
+export type PortalApi = ReturnType<typeof createClient>;

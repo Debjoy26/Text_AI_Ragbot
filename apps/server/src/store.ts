@@ -1,0 +1,73 @@
+import { randomUUID } from "node:crypto";
+import type {
+  AccountProfile,
+  ProvisionResult,
+  StoredServiceRequest,
+  Subscription,
+} from "@ragbot/shared";
+
+/**
+ * P1 in-memory stores behind narrow interfaces.
+ * PG (migrations 001/002, applied identically everywhere) is the durable store
+ * from staging on; behavior + schemas stay identical.
+ */
+export interface Stores {
+  accounts: Map<string, { id: string; tenantId: string; profile: AccountProfile }>;
+  requests: Map<string, StoredServiceRequest>;
+  bots: Map<string, { botId: string; tenantId: string; publicWidgetId: string; status: string }>;
+  subscriptions: Map<string, Subscription>;
+  origins: Map<string, Set<string>>;
+  /** P4 kill switches: global LLM stop. Per-bot kill = subscription suspend + tombstone. */
+  flags: { llmStopped: boolean };
+  /** P4 unanswered queue: candidate Q/A for client review. Never auto-published. */
+  unanswered: { tenantId: string; botId: string; q: string; at: string }[];
+  /** P8 sent-notice dedupe (`${botId}:7d|1d`). PG outbox owns this at staging. */
+  notified: Set<string>;
+}
+
+export const MAX_UNANSWERED = 500;
+
+export function pushUnanswered(
+  stores: Stores,
+  entry: { tenantId: string; botId: string; q: string },
+): void {
+  stores.unanswered.push({ ...entry, at: new Date().toISOString() });
+  while (stores.unanswered.length > MAX_UNANSWERED) stores.unanswered.shift();
+}
+
+export function createStores(): Stores {
+  return {
+    accounts: new Map(),
+    requests: new Map(),
+    bots: new Map(),
+    subscriptions: new Map(),
+    origins: new Map(),
+    flags: { llmStopped: false },
+    unanswered: [],
+    notified: new Set<string>(),
+  };
+}
+
+export function provisionBot(
+  stores: Stores,
+  tenantId: string,
+  plan: string,
+): ProvisionResult {
+  const botId = randomUUID();
+  const publicWidgetId = `w_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const now = new Date();
+  const end = new Date(now.getTime() + 30 * 24 * 3600 * 1000);
+  const subscription: Subscription = {
+    botId,
+    tenantId: tenantId as Subscription["tenantId"],
+    plan,
+    status: "active",
+    startAt: now.toISOString(),
+    endAt: end.toISOString(),
+    limits: { messages: 5000, tokensIn: 100000, tokensOut: 50000 },
+    paymentRef: null,
+  };
+  stores.bots.set(botId, { botId, tenantId, publicWidgetId, status: "active" });
+  stores.subscriptions.set(botId, subscription);
+  return { botId, tenantId: subscription.tenantId, publicWidgetId, subscription };
+}

@@ -1,0 +1,143 @@
+/**
+ * Shadow-DOM chat UI: loading/ready/error/offline/minimized/expanded/service-unavailable.
+ * WCAG-minded: labelled controls, aria-live answers, Esc closes, visible focus, reduced motion.
+ */
+
+export type PanelState =
+  | "loading"
+  | "ready"
+  | "error"
+  | "offline"
+  | "minimized"
+  | "expanded"
+  | "service-unavailable";
+
+export interface WidgetCallbacks {
+  onOpen: () => void;
+  onSend: (text: string) => void;
+}
+
+const CSS = `
+:host { all: initial; }
+.rb-btn { all: unset; position: fixed; right: 20px; bottom: 20px; width: 56px; height: 56px;
+  border-radius: 50%; background: #1d4ed8; color: #fff; font: 600 24px/1 system-ui;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 2147483000; }
+.rb-btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.rb-panel { position: fixed; right: 20px; bottom: 88px; width: min(360px, calc(100vw - 40px));
+  height: min(520px, calc(100dvh - 120px)); background: #fff; color: #111;
+  border: 1px solid #d1d5db; border-radius: 12px; display: flex; flex-direction: column;
+  font: 14px/1.45 system-ui, sans-serif; z-index: 2147483000; overflow: hidden; }
+.rb-panel[data-state="minimized"] { display: none; }
+.rb-head { padding: 10px 12px; background: #1d4ed8; color: #fff; font-weight: 600;
+  display: flex; justify-content: space-between; align-items: center; }
+.rb-head button { all: unset; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+.rb-head button:focus-visible { outline: 2px solid #fff; }
+.rb-list { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.rb-msg { padding: 8px 10px; border-radius: 8px; max-width: 85%; }
+.rb-msg[data-from="bot"] { background: #f3f4f6; align-self: flex-start; }
+.rb-msg[data-from="user"] { background: #dbeafe; align-self: flex-end; }
+.rb-msg[data-from="notice"] { background: #fef3c7; align-self: center; font-size: 13px; }
+.rb-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e5e7eb; }
+.rb-form input { flex: 1; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; }
+.rb-form button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; }
+.rb-form button:focus-visible, .rb-form input:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .rb-panel, .rb-btn { transition: none; } }
+`;
+
+export interface WidgetUI {
+  root: ShadowRoot;
+  setState: (s: PanelState, notice?: string) => void;
+  addMessage: (from: "bot" | "user" | "notice", text: string) => void;
+  setThinking: (on: boolean) => void;
+  destroy: () => void;
+}
+
+export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI {
+  const root = host.attachShadow({ mode: "open" });
+  const style = document.createElement("style");
+  style.textContent = CSS;
+  root.appendChild(style);
+
+  const btn = document.createElement("button");
+  btn.className = "rb-btn";
+  btn.setAttribute("aria-label", "Open chat");
+  btn.textContent = "💬";
+  root.appendChild(btn);
+
+  const panel = document.createElement("div");
+  panel.className = "rb-panel";
+  panel.setAttribute("data-state", "minimized");
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "Support chat");
+  panel.innerHTML = `
+    <div class="rb-head"><span>RAGbot</span><button type="button" aria-label="Minimize chat">–</button></div>
+    <div class="rb-list" aria-live="polite"></div>
+    <form class="rb-form"><input type="text" aria-label="Your message" placeholder="Ask a question…" /><button type="submit">Send</button></form>`;
+  root.appendChild(panel);
+
+  const list = panel.querySelector(".rb-list") as HTMLElement;
+  const form = panel.querySelector(".rb-form") as HTMLFormElement;
+  const input = panel.querySelector("input") as HTMLInputElement;
+  const minBtn = panel.querySelector(".rb-head button") as HTMLButtonElement;
+
+  btn.addEventListener("click", () => {
+    panel.setAttribute("data-state", "expanded");
+    btn.setAttribute("aria-label", "Chat open");
+    cb.onOpen();
+    input.focus();
+  });
+  const minimize = () => {
+    panel.setAttribute("data-state", "minimized");
+    btn.setAttribute("aria-label", "Open chat");
+  };
+  minBtn.addEventListener("click", minimize);
+  panel.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      minimize();
+      btn.focus();
+    }
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    cb.onSend(text);
+  });
+
+  return {
+    root,
+    setState: (s, notice) => {
+      panel.setAttribute("data-state", s);
+      if (s === "service-unavailable") {
+        const div = document.createElement("div");
+        div.className = "rb-msg";
+        div.setAttribute("data-from", "notice");
+        div.textContent = notice ?? "This service is currently unavailable.";
+        list.appendChild(div);
+      }
+    },
+    addMessage: (from, text) => {
+      const div = document.createElement("div");
+      div.className = "rb-msg";
+      div.setAttribute("data-from", from);
+      div.textContent = text;
+      list.appendChild(div);
+      list.scrollTop = list.scrollHeight;
+    },
+    setThinking: (on) => {
+      const existing = list.querySelector('[data-thinking="1"]');
+      if (on && !existing) {
+        const div = document.createElement("div");
+        div.className = "rb-msg";
+        div.setAttribute("data-from", "bot");
+        div.setAttribute("data-thinking", "1");
+        div.textContent = "…";
+        list.appendChild(div);
+      } else if (!on && existing) {
+        existing.remove();
+      }
+    },
+    destroy: () => host.remove(),
+  };
+}

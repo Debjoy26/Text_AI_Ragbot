@@ -1,0 +1,24 @@
+{
+  "name": "@ragbot/widget",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && pnpm build:bundle",
+    "build:bundle": "esbuild src/bundle.ts --bundle --minify --format=iife --outfile=dist/widget.js",
+    "test": "vitest run",
+    "lint": "eslint src --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@ragbot/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "eslint": "^9.0.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.5.0",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^3.0.0"
+  }
+}

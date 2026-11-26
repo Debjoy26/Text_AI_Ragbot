@@ -1,0 +1,363 @@
+import Fastify, { type FastifyInstance } from "fastify";
+import cors from "@fastify/cors";
+import { Pool } from "pg";
+import { assertHistoryEndsWithUser, ChatRequest } from "@ragbot/shared";
+import { FakeLlmProvider } from "@ragbot/llm";
+import { MemoryEmailSink, type EmailSender } from "@ragbot/email";
+import { loadEnv } from "./env.js";
+import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant.js";
+import { registerOnboarding } from "./onboarding.js";
+import { registerKnowledge } from "./knowledge.js";
+import { registerManifests, type ManifestService } from "./manifest.js";
+import { providerContextFromHeader } from "./auth.js";
+import {
+  issueSessionToken,
+  originMatches,
+  RateLimiter,
+  verifyChallengeStub,
+  verifySessionToken,
+} from "./session.js";
+import { IdempotencyCache } from "./idempotency.js";
+import { UsageLedger } from "./usage.js";
+import { Backend, type PgContext } from "./backend.js";
+import { citationsValid, estimateTokens, searchActive } from "./rag.js";
+import { NO_ANSWER_MESSAGE, preModerate, redactPii } from "./safety.js";
+import { createStores, pushUnanswered, type Stores } from "./store.js";
+import { startJobs } from "./jobs.js";
+import type { KnowledgeStore } from "./rag.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    mailer: MemoryEmailSink;
+    stores: Stores;
+    knowledge: KnowledgeStore;
+    manifests: ManifestService;
+    usage: UsageLedger;
+    backend: Backend;
+  }
+}
+
+export interface AppDeps {
+  mailer?: EmailSender;
+}
+
+export function buildApp(deps: AppDeps = {}): FastifyInstance {
+  const env = loadEnv();
+  // trustProxy: single managed-proxy hop (Render/Cloudflare set X-Forwarded-For).
+  // Direct-exposed deploys must sit behind the CDN; never trust client-supplied XFF.
+  const app = Fastify({ logger: false, trustProxy: true });
+  const llm = new FakeLlmProvider(); // P3: fake only — no paid calls.
+  // CORS: portal/console origins only (allowlist env, local Vite ports default).
+  const webOrigins = (process.env.ALLOWED_WEB_ORIGINS ?? "http://localhost:5173,http://localhost:5174")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  void app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true); // Non-browser callers send no Origin.
+      cb(null, webOrigins.includes(origin));
+    },
+    methods: ["GET", "POST", "PUT", "OPTIONS"],
+  });
+  app.addHook("onSend", async (_req, reply, payload) => {
+    reply.header("x-content-type-options", "nosniff");
+    reply.header("x-frame-options", "DENY");
+    reply.header("referrer-policy", "no-referrer");
+    return payload;
+  });
+  const mailer = deps.mailer instanceof MemoryEmailSink ? deps.mailer : new MemoryEmailSink();
+  const stores = createStores();
+  registerOnboarding(app, deps.mailer ?? mailer, stores);
+  registerKnowledge(app);
+  registerManifests(app, stores, env.MANIFEST_SECRET);
+  const usage = new UsageLedger();
+  let pg: PgContext | undefined;
+  if (env.STORE_BACKEND === "pg") {
+    const url = process.env.SESSION_POOLER_URL || process.env.DATABASE_URL;
+    if (!url) throw new Error("STORE_BACKEND=pg requires SESSION_POOLER_URL or DATABASE_URL");
+    if (/:6543(\/|$)/.test(url)) {
+      throw new Error("refusing transaction-mode pooler :6543 — use session :5432 (pg-boss/RLS incompatible)");
+    }
+    pg = {
+      pool: new Pool({ connectionString: url, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000 }),
+    };
+  }
+  const backend = new Backend(stores, usage, mailer, pg);
+  app.decorate("mailer", mailer);
+  app.decorate("stores", stores);
+  app.decorate("usage", usage);
+  app.decorate("backend", backend);
+  const rateLimit = new RateLimiter(60, 60_000);
+  // Retry-safe chat: same idempotency key replays the stored response (no double budget).
+  const chatIdem = new IdempotencyCache<{ reply: string; citations: string[] }>();
+
+  app.get("/health", async () => ({ ok: true, model: env.GEMINI_MODEL }));
+
+  // Visitor session: binds a short-lived token to bot + origin. Origin must be
+  // registered for the bot (the bot is not served until >=1 origin exists).
+  app.post("/v/session", async (req, reply) => {
+    const ip = req.ip;
+    const limited = rateLimit.allow(`session:${ip}`);
+    if (!limited.ok) {
+      reply.header("retry-after", Math.ceil(limited.retryAfterMs / 1000));
+      return reply.status(429).send({ code: "rate_limited", message: "slow down" });
+    }
+    const body = (req.body ?? {}) as { publicWidgetId?: unknown; origin?: unknown; challenge?: unknown };
+    if (typeof body.publicWidgetId !== "string" || typeof body.origin !== "string") {
+      return reply.status(400).send({ code: "bad_request", message: "publicWidgetId and origin required" });
+    }
+    if (!verifyChallengeStub(typeof body.challenge === "string" ? body.challenge : undefined)) {
+      return reply.status(403).send({ code: "challenge_required", message: "bot check failed" });
+    }
+    const bot = [...stores.bots.values()].find((b) => b.publicWidgetId === body.publicWidgetId);
+    if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+    const allowed = stores.origins.get(bot.botId);
+    if (!allowed || !allowed.has(body.origin as string)) {
+      return reply.status(403).send({ code: "forbidden", message: "origin not allowed" });
+    }
+    return { sessionToken: issueSessionToken(env.SESSION_SECRET, { botId: bot.botId, origin: body.origin as string }) };
+  });
+
+  // Visitor chat: session + origin + subscription + global stop + moderation +
+  // budget enforced server-side. Grounded in approved knowledge; no-answer fallback;
+  // citations validated against the active set (fail closed on mismatch).
+  app.post("/v/chat", async (req, reply) => {
+    const ip = req.ip;
+    const limited = rateLimit.allow(`chat:${ip}`);
+    if (!limited.ok) {
+      reply.header("retry-after", Math.ceil(limited.retryAfterMs / 1000));
+      return reply.status(429).send({ code: "rate_limited", message: "slow down" });
+    }
+    const parsed = ChatRequest.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ code: "bad_request", message: "invalid chat body" });
+    }
+    let claims: { botId: string; origin: string };
+    try {
+      claims = verifySessionToken(env.SESSION_SECRET, parsed.data.sessionToken);
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "invalid session" });
+    }
+    const origin = req.headers.origin ?? req.headers.referer;
+    // Exact hostname match: substring checks let evilexample.com pass as example.com.
+    if (!originMatches(typeof origin === "string" ? origin : undefined, claims.origin)) {
+      return reply.status(403).send({ code: "forbidden", message: "origin mismatch" });
+    }
+    if (stores.flags.llmStopped) {
+      return reply.status(403).send({ code: "service-unavailable", message: "service paused by provider" });
+    }
+    const sub = stores.subscriptions.get(claims.botId);
+    if (!sub || sub.status !== "active") {
+      return reply.status(403).send({ code: "service-unavailable", message: "bot is not active" });
+    }
+    const ctx: RequestContext = { tenantId: sub.tenantId as string, actor: "visitor", role: "visitor" };
+    const tenantId = requireTenant(ctx);
+    const message = parsed.data.message;
+    // Retry-safe: same idempotency key replays the stored response (no double budget).
+    const cached = chatIdem.get(parsed.data.idempotencyKey);
+    if (cached) {
+      audit(ctx, "chat.replay", "conversation", tenantId);
+      return sendChatReply(reply, req, cached);
+    }
+    const blocked = preModerate(message);
+    if (blocked.blocked) {
+      audit(ctx, "chat.moderated", "conversation", redactPii(message).slice(0, 200));
+      return reply.status(400).send({ code: "moderated", message: NO_ANSWER_MESSAGE });
+    }
+    // Phase 1: reserve message + input + 1 output token of headroom.
+    const tokensIn = estimateTokens(message);
+    const reserve = await app.backend.consumeBudget(tenantId, claims.botId, sub, {
+      messages: 1,
+      tokensIn,
+      tokensOut: 1,
+    });
+    if (!reserve.ok) {
+      audit(ctx, "budget.exhausted", `bot:${claims.botId}`, reserve.exhausted);
+      return reply.status(429).send({ code: "quota_exhausted", message: "tenant budget exhausted" });
+    }
+    // Ground in approved knowledge (fake generator stands in for Gemini here).
+    // Invariant: history handed to any model must end with the user turn.
+    assertHistoryEndsWithUser([{ role: "user", content: message }]);
+    const [queryEmbedding] = await llm.embed({ texts: [message] });
+    const hits = searchActive(app.knowledge, {
+      tenantId,
+      botId: claims.botId,
+      queryEmbedding,
+      topK: 3,
+    });
+    let text: string;
+    let citations: string[];
+    if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
+      text = NO_ANSWER_MESSAGE;
+      citations = [];
+    } else {
+      citations = [...new Set(hits.map((h) => h.jobId))];
+      const [grounded] = await llm.embed({ texts: [hits.map((h) => h.text).join("\n")] });
+      void grounded;
+      text = `Based on approved knowledge:\n${hits.map((h) => `- ${h.text}`).join("\n")}`;
+    }
+    const outBlocked = preModerate(text);
+    if (outBlocked.blocked) {
+      text = NO_ANSWER_MESSAGE;
+      citations = [];
+    }
+    // Phase 2: consume actual output beyond the reserved headroom token.
+    // (Output size is known only after generation; an overage here is served
+    // once and blocks subsequent requests — same shape as the PG implementation.)
+    const tokensOut = Math.max(estimateTokens(text) - 1, 0);
+    if (tokensOut > 0) {
+      await app.backend.consumeBudget(tenantId, claims.botId, sub, {
+        messages: 0,
+        tokensIn: 0,
+        tokensOut,
+      });
+    }
+    for (const alert of reserve.ok ? reserve.alerts : []) {
+      audit(ctx, "budget.alert", `bot:${claims.botId}`, `level ${alert.level}`);
+    }
+    audit(ctx, "chat.answer", "conversation", redactPii(message).slice(0, 200));
+    if (citations.length === 0) {
+      pushUnanswered(stores, { tenantId, botId: claims.botId, q: redactPii(message).slice(0, 500) });
+    }
+    await app.backend.logChat({
+      tenantId,
+      botId: claims.botId,
+      sessionKey: claims.origin,
+      userText: redactPii(message).slice(0, 4000),
+      replyText: text,
+      tokensIn,
+      tokensOut,
+      citations,
+    });
+    const response = { reply: text, citations, auditCount: auditEvents.length };
+    chatIdem.set(parsed.data.idempotencyKey, { reply: response.reply, citations: response.citations });
+    return sendChatReply(reply, req, response);
+  });
+
+  // Chat replies: JSON by default, SSE frames when the client asks for a stream.
+  function sendChatReply(
+    reply: { header(n: string, v: string): unknown; send(b: unknown): unknown },
+    req: { headers: { accept?: string } },
+    body: { reply: string; citations: string[] },
+  ): unknown {
+    if (String(req.headers.accept ?? "").includes("text/event-stream")) {
+      const chunks = body.reply.match(/[\s\S]{1,120}/g) ?? [body.reply];
+      let out = "";
+      for (const token of chunks) {
+        out += `event: token\ndata: ${JSON.stringify({ token })}\n\n`;
+      }
+      out += `event: done\ndata: ${JSON.stringify({ citations: body.citations })}\n\n`;
+      reply.header("content-type", "text/event-stream");
+      reply.header("cache-control", "no-cache");
+      reply.header("connection", "keep-alive");
+      return reply.send(out);
+    }
+    return reply.send(body);
+  }
+
+  // P4 provider kill switches. Per-bot kill = suspend + tombstone + purge.
+  function requireProvider(req: { headers: { authorization?: string } }) {
+    return providerContextFromHeader(req.headers.authorization);
+  }
+
+  app.post("/p/bots/:botId/kill", async (req, reply) => {
+    try {
+      const ctx = requireProvider(req);
+      const body = (req.body ?? {}) as { reason?: unknown; confirm?: unknown };
+      if (typeof body.reason !== "string" || !body.reason || body.confirm !== true) {
+        return reply.status(400).send({ code: "bad_request", message: "reason and confirm:true required" });
+      }
+      const botId = (req.params as { botId: string }).botId;
+      const bot = stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      bot.status = "suspended";
+      const sub = stores.subscriptions.get(botId);
+      if (sub) sub.status = "suspended";
+      app.manifests.tombstone(botId, "suspended");
+      await app.backend.mirrorStatus(botId, bot.tenantId, "suspended", body.reason);
+      audit(ctx, "bot.kill", `bot:${botId}`, body.reason);
+      return { botId, status: "suspended" };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/bots/:botId/restore", async (req, reply) => {
+    try {
+      const ctx = requireProvider(req);
+      const body = (req.body ?? {}) as { reason?: unknown };
+      if (typeof body.reason !== "string" || !body.reason) {
+        return reply.status(400).send({ code: "bad_request", message: "reason is required" });
+      }
+      const botId = (req.params as { botId: string }).botId;
+      const bot = stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      bot.status = "active";
+      const sub = stores.subscriptions.get(botId);
+      if (sub) sub.status = "active";
+      await app.backend.mirrorStatus(botId, bot.tenantId, "active", body.reason);
+      audit(ctx, "bot.restore", `bot:${botId}`, body.reason);
+      return { botId, status: "active" };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/llm/stop", async (req, reply) => {
+    try {
+      const ctx = requireProvider(req);
+      const body = (req.body ?? {}) as { reason?: unknown };
+      if (typeof body.reason !== "string" || !body.reason) {
+        return reply.status(400).send({ code: "bad_request", message: "reason is required" });
+      }
+      stores.flags.llmStopped = true;
+      audit(ctx, "llm.stop", "global", body.reason);
+      return { llmStopped: true };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/llm/resume", async (req, reply) => {
+    try {
+      const ctx = requireProvider(req);
+      stores.flags.llmStopped = false;
+      audit(ctx, "llm.resume", "global");
+      return { llmStopped: false };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  return app;
+}
+
+export async function start(): Promise<void> {
+  const app = buildApp();
+  const env = loadEnv();
+  const stopJobs = startJobs({ stores: app.stores, backend: app.backend, mailer: app.mailer, manifests: app.manifests });
+  const shutdown = async () => {
+    try {
+      stopJobs();
+      await app.backend.close();
+      await app.close();
+    } finally {
+      process.exit(0);
+    }
+  };
+  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown());
+  await app.listen({ port: env.PORT, host: "0.0.0.0" });
+}
+
+// Only boot when run directly — importing for tests must not bind a port.
+if (!process.env.VITEST) {
+  start().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

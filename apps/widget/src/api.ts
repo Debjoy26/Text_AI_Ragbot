@@ -1,0 +1,67 @@
+import { Manifest, StatusToken } from "@ragbot/shared";
+
+/**
+ * Widget HTTP client: public manifest + status (CDN), session + chat (API).
+ * No secrets, no credentials; the public widget ID is not authentication.
+ */
+export interface WidgetConfig {
+  cdnBase: string;
+  apiBase: string;
+  botId: string;
+}
+
+export async function fetchManifest(cfg: WidgetConfig): Promise<Manifest> {
+  const res = await fetch(`${cfg.cdnBase}/m/${cfg.botId}/manifest`);
+  if (!res.ok) throw new Error(`manifest ${res.status}`);
+  return Manifest.parse(await res.json());
+}
+
+export async function fetchStatus(cfg: WidgetConfig): Promise<StatusToken> {
+  const res = await fetch(`${cfg.cdnBase}/m/${cfg.botId}/status`);
+  if (!res.ok) throw new Error(`status ${res.status}`);
+  return StatusToken.parse(await res.json());
+}
+
+export async function createSession(
+  cfg: WidgetConfig,
+  args: { publicWidgetId: string; origin: string; challenge?: string },
+): Promise<string> {
+  const res = await fetch(`${cfg.apiBase}/v/session`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`session ${res.status}`);
+  const body = (await res.json()) as { sessionToken?: unknown };
+  if (typeof body.sessionToken !== "string") throw new Error("no session token");
+  return body.sessionToken;
+}
+
+export interface ChatResult {
+  reply: string;
+  citations: string[];
+}
+
+export async function postChat(
+  cfg: WidgetConfig,
+  args: { sessionToken: string; message: string },
+): Promise<ChatResult> {
+  const res = await fetch(`${cfg.apiBase}/v/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      sessionToken: args.sessionToken,
+      message: args.message,
+      idempotencyKey: crypto.randomUUID(),
+    }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    throw new Error(body.code ?? `chat ${res.status}`);
+  }
+  const body = (await res.json()) as { reply?: unknown; citations?: unknown };
+  return {
+    reply: typeof body.reply === "string" ? body.reply : "",
+    citations: Array.isArray(body.citations) ? (body.citations as string[]) : [],
+  };
+}

@@ -1,0 +1,126 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  BotRepo,
+  FaqRepo,
+  KnowledgeRepo,
+  MessageRepo,
+  OriginRepo,
+  OutboxRepo,
+  RequestRepo,
+  SubscriptionRepo,
+  UsageRepo,
+  type RowsDb,
+} from "./repos.js";
+
+function fakeDb(rows: Record<string, unknown>[] = [], log: string[] = []): RowsDb {
+  return {
+    query: vi.fn(async (text: string) => {
+      log.push(text.split("\n").map((s) => s.trim()).filter(Boolean).join(" "));
+      return { rows };
+    }),
+  } as unknown as RowsDb;
+}
+
+describe("pg repositories (fake client)", () => {
+  it("loads bots by id and public id", async () => {
+    const row = { bot_id: "b", tenant_id: "t", public_widget_id: "w_x", status: "active" };
+    const db = fakeDb([row]);
+    expect((await BotRepo.get(db, "b"))?.publicWidgetId).toBe("w_x");
+    expect((await BotRepo.findByPublicId(db, "w_x"))?.botId).toBe("b");
+    await BotRepo.setStatus(db, "b", "suspended");
+    expect(vi.mocked(db.query).mock.calls.at(-1)?.[1]).toEqual(["b", "suspended"]);
+  });
+
+  it("maps subscriptions with JSON limits and audits status changes", async () => {
+    const db = fakeDb([
+      { bot_id: "b", tenant_id: "t", plan: "s", status: "active", start_at: "a", end_at: "e", messages: 5, tokens_in: 1, tokens_out: 2, payment_ref: null },
+    ]);
+    const sub = await SubscriptionRepo.get(db, "b");
+    expect(sub?.messages).toBe(5);
+    await SubscriptionRepo.setStatus(db, "b", "suspended", "abuse");
+    const calls = vi.mocked(db.query).mock.calls.map((c) => String(c[0]));
+    expect(calls.some((c) => c.includes("audit_log"))).toBe(true);
+  });
+
+  it("creates subscriptions", async () => {
+    const log: string[] = [];
+    const db = fakeDb([], log);
+    await SubscriptionRepo.create(db, {
+      botId: "b",
+      tenantId: "t",
+      plan: "s",
+      status: "active",
+      startAt: "a",
+      endAt: "e",
+      messages: 5,
+      tokensIn: 1,
+      tokensOut: 2,
+      paymentRef: null,
+    });
+    expect(log[0]).toContain("INSERT INTO subscriptions");
+  });
+
+  it("manages origins idempotently", async () => {
+    const log: string[] = [];
+    const db = fakeDb([{ origin: "example.com" }], log);
+    expect(await OriginRepo.list(db, "b")).toEqual(["example.com"]);
+    await OriginRepo.add(db, "b", "example.com", "owner");
+    expect(log.at(-1)).toContain("ON CONFLICT DO NOTHING");
+  });
+
+  it("creates and decides service requests", async () => {
+    const db = fakeDb([{ id: "r1" }]);
+    expect(
+      await RequestRepo.create(db, "t", "a", { intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null }),
+    ).toBe("r1");
+    await RequestRepo.decide(db, "r1", "approved", null);
+    expect(vi.mocked(db.query).mock.calls.at(-1)?.[1]).toEqual(["r1", "approved", null]);
+  });
+
+  it("ingests atomically: doc + versioned supersede + chunks + job", async () => {
+    const log: string[] = [];
+    const versions = [{ id: "d2", version: 2 }];
+    const db = fakeDb(versions, log);
+    const out = await KnowledgeRepo.ingest(db, {
+      tenantId: "t",
+      botId: "b",
+      key: "policy",
+      source: "text",
+      chunks: [{ text: "hello world", embedding: [0.1, 0.2] }],
+    });
+    expect(out).toEqual({ docId: "d2", version: 2 });
+    expect(log.some((q) => q.includes("superseded"))).toBe(true);
+    expect(log.some((q) => q.includes("ingest_jobs"))).toBe(true);
+    const hits = await KnowledgeRepo.activeChunks(fakeDb([{ chunk_index: 0, text: "hi" }]), "b", [0.5], 5);
+    expect(hits[0].chunkIndex).toBe(0);
+  });
+
+  it("authors, approves, lists, and publishes FAQs with versioning", async () => {
+    const db = fakeDb([{ id: "f1" }]);
+    expect(await FaqRepo.author(db, "t", "b", "Q?", "A.", null)).toBe("f1");
+    await FaqRepo.approve(db, "f1");
+    const listed = await FaqRepo.approved(fakeDb([{ id: "f1", q: "Q?", a: "A.", contact: null }]), "b");
+    expect(listed).toHaveLength(1);
+    const v = await FaqRepo.publish(fakeDb([{ v: 3 }]), "t", "b", [], "sig");
+    expect(v).toBe(4);
+  });
+
+  it("upserts usage atomically and reads zero-state", async () => {
+    const db = fakeDb([{ messages: 2, tokens_in: 10, tokens_out: 5 }]);
+    const c = await UsageRepo.consume(db, "t", "b", "2026-11", { messages: 1, tokensIn: 5, tokensOut: 0 });
+    expect(c).toEqual({ messages: 2, tokensIn: 10, tokensOut: 5 });
+    expect(String(vi.mocked(db.query).mock.calls[0][0])).toContain("ON CONFLICT");
+    expect(await UsageRepo.read(fakeDb([]), "t", "b", "2026-11")).toEqual({ messages: 0, tokensIn: 0, tokensOut: 0 });
+  });
+
+  it("logs conversations and enqueues outbox jobs", async () => {
+    const db = fakeDb([{ id: "c1" }]);
+    await MessageRepo.log(db, "t", "b", "sess", [
+      { role: "user", content: "hi", tokensIn: 1, tokensOut: 0, citations: [] },
+    ]);
+    expect(vi.mocked(db.query).mock.calls.length).toBe(2);
+    const log: string[] = [];
+    await OutboxRepo.enqueue(fakeDb([], log), "t", "email", { to: "a@b.c" });
+    expect(log[0]).toContain("outbox");
+  });
+});

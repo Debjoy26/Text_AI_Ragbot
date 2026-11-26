@@ -1,0 +1,68 @@
+# System Architecture (Draft)
+
+**Status:** Proposed | **Source:** v3 §§3/3A/18, Gate 2 stack B (26 Nov 2026).
+
+## 1. Topology
+
+```
+Visitor site ──► Cloudflare (DNS/CDN/WAF/Turnstile)
+   ├─ GET /v1/widget.js (immutable versioned bundle, long cache) + channel /v1/widget.js → version
+   ├─ GET /m/:botId/manifest.<ver>.json (public FAQs only, long cache) + /m/:botId/status (short cache ~60s, authoritative tombstone)
+   └─ POST/SSE api.<domain> (visitor sessions, chat) — short-lived token, Origin-checked, rate-limited
+Client portal (static, portal.<domain>) ─► api.<domain> ─► Supabase PG+pgvector (Mumbai, session pooler) ─► Gemini (server-side only)
+Provider console (static, console.<domain>) ─► Cloudflare Access ─► api.<domain> ─► provider-only tables
+Worker (Render, same image 2nd process): pg-boss on session :5432 + cron — expiry/suspend/tombstone/purge/notices/ingest/re-index
+Email: Brevo. Secrets: Render + Supabase. Logs: host + uptime ping.
+```
+
+Envs: local (WSL2 + native PG or hosted dev project) · staging (free/minimal tiers, separate DB/bucket/auth/keys) · production. Separate subdomains for CDN assets, visitor API, portal, console. No real customer data outside production.
+
+## 2. Components
+
+| Comp | Tech (Accepted) | Runs on | Notes |
+|---|---|---|---|
+| `apps/widget` | Vanilla TS (or Preact), IIFE, esbuild/Vite lib | Cloudflare-fronted static | No secrets; Shadow DOM; deterministic FAQ matcher; status gate |
+| `apps/server` | Fastify REST + SSE, Zod, Kysely/Drizzle (pick one P0) | Render web (always-on $7→$25) + worker process | Only caller of Gemini SDK (via `packages/llm`); RLS `SET LOCAL` per request |
+| `apps/portal` / `apps/console` | Vite+React+TS SPAs, static | Render static ×2 (or Pages, $0) | No service-role keys in browser; console behind Access |
+| `packages/shared` | Types + Zod + manifest format | — | Single contract source |
+| `packages/db` | Plain SQL migrations, one runner | Supabase PG + pgvector `vector(768)` HNSW | Applied same way all envs; no dashboard DDL |
+| `packages/llm` | Google Gen AI SDK behind `generate/embed/moderate` | server only | Fake deterministic provider default locally/CI |
+| Jobs | pg-boss (Postgres, no Redis) on **session `:5432`** | Render worker | Transaction `:6543`/dedicated pooler forbidden for boss (LISTEN/NOTIFY loss) |
+| Email | Brevo SMTP/API | — | 300/day free; SPF/DKIM/DMARC per runbook |
+| Challenge | Turnstile (invisible) | Cloudflare | Test keys locally; subprocessor disclosed |
+
+## 3. Data flow (chat)
+
+1. Widget loads manifest + status → matcher.
+2. Hit → local approved answer (no token/LLM). Miss/low-confidence/conversational → Turnstile → short-lived session token (bot+origin-bound) → SSE POST with Origin/Referer checks → budget/rate checks → tenant-scoped vector search (`tenant_id` filter → HNSW) → Gemini `generate` with grounded prompt (history ends with user turn — server enforces) → citation check → stream → log (PII-minimized) → unanswered queue.
+
+## 4. Security boundaries (see SECURITY_AND_PRIVACY)
+
+Browser ⋮ API (three authorization realms: visitor session / client Google JWT / provider Access + allowlist) ⋮ PG RLS + app predicates ⋮ Gemini/Brevo (server-side keys). Provider read-metadata ≠ content access (grant-gated). Full matrix in SECURITY_AND_PRIVACY.
+
+## 5. Tenant isolation decision (Accepted, Gate 2)
+
+**Both, app-primary:** every query carries server-derived `tenant_id` via typed helper (fails closed) **plus** RLS on tenant tables (`documents, chunks, conversations, faqs, manifests, subscriptions`) with `SET LOCAL app.tenant_id` on the session pooler. Vector search filters tenant first. Proven by cross-tenant tests (API + vector + storage + suspended replay). Rationale: survives one-layer bug; zero extra vendor cost; compatible with pooling once session mode is mandated.
+
+## 6. Key decisions / trade-offs
+
+- Two vendors (Supabase + Render) over one-dashboard: justified by Mumbai PG + managed backups/Auth vs single-vendor blast radius (§1 security wins).
+- No Docker/AWS/K8s at MVP (Accepted). Revisit AWS at >1k tenants / VPC needs; Docker only if OCR/tooling forces it.
+- Blueprints (`render.yaml`) free (verified 26 Nov 2026) — keep scripted setup in repo for portability regardless.
+- IPv4 add-on $4/mo kept (small, de-risks direct tooling); primary path = shared session pooler IPv4 (free).
+- PITR $100/mo deferred to ~100 tenants; daily 7d backups + restore rehearsal pre-launch accepted residual (flagged).
+
+## 7. Failure modes
+
+Stale tab ≤15 min (status re-check + tombstone + purge) · SSE proxy breaks → reconnect + safe error · Gemini outage → no-answer/handoff, never stale unapproved content · DB failover → Render retries + degraded service-unavailable, never cross-tenant leak.
+
+## 8. Edge cases handled (P7 hardening, 26 Nov 2026)
+
+- **Proxies:** `trustProxy: true` for the single managed-proxy hop (Render/Cloudflare set `X-Forwarded-For`); per-IP rate limits key on the real client IP. Direct-exposed deploys must sit behind the CDN.
+- **CORS:** allowlist (`ALLOWED_WEB_ORIGINS`, local Vite ports default); non-browser callers unaffected. Security headers on API responses (`nosniff`, `DENY`, `no-referrer`).
+- **Chat transport:** JSON by default, SSE (`text/event-stream`: `event: token` frames + `event: done` with citations) when the client asks. Same grounded citations either way.
+- **Retries:** `idempotencyKey` replays the stored response without double-consuming budgets.
+- **Uploads:** ingest body limit = 20 MB + 1 MB headroom (Fastify's 1 MB default would reject legal documents).
+- **Pools:** refuse `:6543` transaction pooler at boot; session pooler with bounded pool + timeouts; graceful shutdown drains pool + server.
+- **Memory bounds:** rate-limiter keys (10k), usage months (36), audit events (10k), unanswered queue (500), idempotency cache (1k/10 min) — PG is authoritative in staging.
+- **Unanswered queue:** no-answer chats are stored (PII-redacted) for client review; never auto-published; tenant-scoped reads.

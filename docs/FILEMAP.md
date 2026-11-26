@@ -1,0 +1,130 @@
+# File Map — what every file in this repo is for
+
+**Status:** Living doc — update it whenever you add, rename, or delete a file. Generated paths only (`dist/`, `node_modules/`) are not listed.
+
+## Root
+
+| File | Use |
+|---|---|
+| `render.yaml` | Render Blueprint: api web + worker + portal + console static (Singapore); secrets via dashboard only. |
+| `scripts/smoke.mjs` | Staging smoke test (`pnpm smoke`): request → approve → ingest → chat → FAQ → suspend-check → restore. |
+| `package.json` | Private monorepo root. Workspace scripts: `install / build / test / migrate / start / lint / typecheck` (+ `smoke`). Node `>=20 <27`. |
+| `pnpm-workspace.yaml` | Declares workspaces (`apps/*`, `packages/*`); identical dependency tree everywhere. |
+| `pnpm-lock.yaml` | Committed lockfile; CI/host install with `--frozen-lockfile`. |
+| `tsconfig.base.json` | Shared `strict` TS config (ES2022, `NodeNext`, UTC-safe). All packages extend it. |
+| `.nvmrc` | Pinned Node major (24, Active LTS). Local runs v26 — downgrade before staging (Open). |
+| `.env.example` | Documented env template (never real secrets). Validated at startup by Zod in `apps/server/src/env.ts`. |
+| `.gitattributes` | Parity: LF everywhere, CRLF for ps1/bat. |
+| `.gitignore` | Ignores `node_modules/`, `dist/`, `.env*`, logs. |
+| `eslint.config.mjs` | Root flat config (TS rules live per-package). |
+| `AGENTS.md` | Working agreements for agents/operators (gates, stack, commands, isolation rules). |
+
+## `docs/` — decision + contract docs (Gate 3 drafts, now implemented)
+
+| File | Use |
+|---|---|
+| `README.md` | Product intro, repo layout, stack, scale assumptions, doc index, contributing. |
+| `PRODUCT_REQUIREMENTS.md` | Users, lifecycle, subscription, knowledge paths, widget behavior, out-of-MVP list. |
+| `SYSTEM_ARCHITECTURE.md` | Topology, components, chat data flow, isolation decision, failure modes. |
+| `SECURITY_AND_PRIVACY.md` | Roles/matrix, abuse controls, DPDP/GDPR notes, subprocessors, secrets. |
+| `DATA_MODEL.md` | Entities, nullability rule, ownership (design only — SQL lives in `packages/db`). |
+| `API_AND_EVENT_CONTRACTS.md` | REST/SSE/job contracts mirrored by `packages/shared` Zod schemas. |
+| `WIDGET_SPEC.md` | Snippet, isolation, states, manifest/matcher, expiry + tombstone, §7 implementation notes. |
+| `TECHNOLOGY_AND_DEPLOYMENT_DECISION.md` | A–D comparison, verifications, INR cost breakdown + totals. |
+| `DEPLOYMENT_AND_OPERATIONS.md` | Envs, hostnames, CI/CD, backups, one-page runbook, operator burden. |
+| `TESTING_STRATEGY.md` | Test pyramid, mandatory suites (cross-tenant, null-profile, revocation, load). |
+| `ROADMAP_AND_STATUS.md` | Plan/status of record: P0–P5 phases, model-retirement item, deferred list. |
+| `DECISIONS_AND_OPEN_QUESTIONS.md` | Append-only log: accepted/corrected decisions, P4 review, open items, P5 pins. |
+| `FILEMAP.md` | This file. |
+
+## `packages/shared` — single source of contracts (`@ragbot/shared`)
+
+| File | Use |
+|---|---|
+| `src/index.ts` | Zod schemas + helpers: TenantId, Subscription, StatusToken, Manifest/FaqEntry, Chat, AccountProfile, ServiceRequest, Member, OriginValue, SubscriptionChange, DocumentIngest/Chunk/IngestJob, FaqAuthor/Approval, limits (20 MB, 50 docs, 1000/200 chunking), `assertHistoryEndsWithUser`, `isStatusValidForFaq`. |
+| `src/index.test.ts` | Contract tests: fail-closed history/status, null-profile, reason/confirm gates, origins, limits. |
+| `package.json` / `tsconfig.json` / `eslint.config.mjs` | Package build (`dist/`), strict TS, TS-ESLint. |
+
+## `packages/db` — migrations + runner (`@ragbot/db`)
+
+| File | Use |
+|---|---|
+| `migrations/001_init.sql` | Tenants, bots, audit_log + RLS isolation policies. |
+| `migrations/002_onboarding.sql` | Accounts, users, service_requests, subscriptions, bot_origins, grants + RLS. |
+| `migrations/003_knowledge.sql` | Documents, chunks (`vector(768)` + HNSW index), ingest_jobs (incl. `superseded`) + RLS. |
+| `migrations/004_persistence.sql` | Conversations, messages, faqs, immutable manifests, usage_monthly, outbox + RLS. |
+| `src/index.ts` | `listMigrations`, `loadMigration`, `withTenant` (fail-closed), `assertTenantRow` (cross-tenant guard). |
+| `src/migrate.ts` | `migrate()` — ordered, one-transaction-per-file runner with `_migrations` ledger + rollback naming. |
+| `src/cli.ts` | Real migration run (`pnpm migrate`): connects via `SESSION_POOLER_URL`/`DATABASE_URL`, never auto-runs. |
+| `src/pg.ts` | `withTenantTx()` — transactions with `SET LOCAL app.tenant_id` (session pooler only, never transaction mode). |
+| `src/repos.ts` | PG repositories: Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox (tenant-bound SQL). |
+| `src/repos.test.ts` / `src/pg.test.ts` | Repo SQL-shape tests + tenant-context/rollback tests (fake client; live run staging-gated). |
+| `src/*.test.ts` | Tenant guards, migration order, runner commit/rollback behavior (fake client). |
+| `package.json` / `tsconfig.json` / `eslint.config.mjs` | As above, plus `pg` driver dep and the `migrate` script. |
+
+## `packages/llm` — provider-neutral AI boundary (`@ragbot/llm`)
+
+| File | Use |
+|---|---|
+| `src/index.ts` | `LlmProvider` interface (`generate`/`embed`/`moderate`), model pins (`gemini-3.5-flash-lite`, `gemini-embedding-2 @768`), `FakeLlmProvider` (deterministic token-bucket embed; default locally/CI — no paid calls). Only package allowed to import the Gemini SDK later. |
+| `src/index.test.ts` | Determinism, pinned dims, model-final-history refusal, moderation pattern. |
+
+## `packages/email` — mail boundary (`@ragbot/email`)
+
+| File | Use |
+|---|---|
+| `src/index.ts` | `EmailSender` interface, `MemoryEmailSink` (default everywhere pre-staging; inspectable in tests), `UnconfiguredEmailSender` (fails loudly if real mail is missing). Brevo sender lands here at staging. |
+| `src/index.test.ts` | Sink records without delivery. |
+
+## `apps/server` — Fastify REST + SSE API + jobs host (`@ragbot/server`)
+
+| File | Use |
+|---|---|
+| `src/index.ts` | `buildApp()` wiring, `/health`, `/v/session`, `/v/chat` (session + origin + stop-switch + subscription + moderation + budget + grounded answer + citations), provider kill/LLM switches, `start()`. |
+| `src/env.ts` | Zod env validation, fail-fast (768-dim pin enforced). |
+| `src/tenant.ts` | `RequestContext` (server-derived), `requireTenant`, in-memory audit sink (PG `audit_log` from staging). |
+| `src/auth.ts` | P1/P3-STUB auth: `test-client:<tenant>:<role>` / `test-provider` parsing. Real Google-JWT + Access verification is a staging gate. |
+| `src/store.ts` | In-memory stores (accounts, requests, bots, subscriptions, origins, flags). PG-backed swap at staging; behavior identical. |
+| `src/onboarding.ts` | Client requests + provider approve/reject + subscription view/update + Owner-only origins routes. |
+| `src/rag.ts` | Chunking, SSRF guards (`assertSafeUrl`, DNS + redirect + size), atomic `ingestDocument`, tenant-scoped `searchActive` (+ `MIN_SCORE`), `citationsValid`, cosine. |
+| `src/knowledge.ts` | `POST /c/ingest`, `GET /c/ingest/:jobId`, `GET /c/search` (budget-checked). |
+| `src/manifest.ts` | FAQ author/approve/publish, HMAC-signed manifests + status tokens, tombstone + purge recording, public manifest/status endpoints. |
+| `src/session.ts` | HMAC session tokens, per-IP `RateLimiter` (10k-key cap), Turnstile stub, exact `originMatches`, 30 s skew leeway. |
+| `src/idempotency.ts` | Bounded LRU idempotency cache (1k keys / 10 min) for retry-safe chat. |
+| `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status; memory read model until staging verifies PG reads. |
+| `src/backend.test.ts` | Memory no-op paths + pg write-through query assertions (fake pool). |
+| `src/jobs.ts` | Scheduled `runExpiry` (expire + tombstone + notices, deduped) + `startJobs` interval driver. |
+| `src/jobs.test.ts` | Expiry, notice windows, no-dupe, tombstone purge recording. |
+| `src/usage.ts` | `UsageLedger`: monthly per-tenant budgets, atomic check-then-consume, 50/80/100 alerts. |
+| `src/safety.ts` | `preModerate`, `redactPii`, `NO_ANSWER_MESSAGE`. |
+| `src/*.test.ts` (11 files) | P0 health/chat gates; P1 onboarding; P2 rag + knowledge routes; P3 manifest + session; P4 enforcement + golden eval + 100-tenant scale; P7 hardening; P8 jobs. |
+
+## `apps/widget` — embeddable snippet (`@ragbot/widget`)
+
+| File | Use |
+|---|---|
+| `src/bundle.ts` | IIFE entry: reads `data-*` snippet attrs, boots UI, manifest → status → local-or-API flow, 15-min recheck. Built by esbuild to `dist/widget.js` (69.9 KB). |
+| `src/ui.ts` | Shadow-DOM chat UI (7 states, aria-live, Esc, focus, reduced-motion). |
+| `src/api.ts` | Public manifest/status + session/chat HTTP client (Zod-validated, no secrets). |
+| `src/matcher.ts` | Deterministic FAQ matcher (0.55 threshold, 0.08 ambiguity margin). |
+| `src/gate.ts` | Pure answer gate: local / fallback / unavailable (fail closed). |
+| `src/index.ts` / `src/placeholder.ts` | Public re-exports / legacy placeholder shim. |
+| `src/widget.test.ts` / `src/widget-ui.test.ts` | Matcher + gate verdicts; DOM tests (happy-dom): open/send, aria-live, unavailable, boot args. |
+
+## `apps/portal` — client SPA (`@ragbot/portal`, Vite + React 19)
+
+| File | Use |
+|---|---|
+| `index.html` / `vite.config.ts` | SPA shell (port 5173) / Vite + React build to static `dist/`. |
+| `src/main.tsx` / `src/index.ts` | React entry / no-op module note. |
+| `src/App.tsx` | Tabs: request, knowledge, FAQs→publish, origins, subscription. Test-token auth locally; Google sign-in at staging. |
+| `src/api.ts` | Typed fetch wrapper for the client API. |
+
+## `apps/console` — provider SPA (`@ragbot/console`, Vite + React 19)
+
+| File | Use |
+|---|---|
+| `index.html` / `vite.config.ts` | Shell (port 5174) / static build. |
+| `src/main.tsx` / `src/index.ts` | React entry / no-op module note. |
+| `src/App.tsx` | Approve/reject, suspend/revoke/restore, kill switch, public-status check, global LLM stop/resume. Test-provider token locally; Cloudflare Access at staging. |
+| `src/api.ts` | Typed fetch wrapper for the provider API. |

@@ -1,0 +1,269 @@
+import { z } from "zod";
+
+/** Single source of contracts — docs/API_AND_EVENT_CONTRACTS.md mirrors these schemas. */
+
+// Tenant + roles (docs/DATA_MODEL.md, SECURITY_AND_PRIVACY.md)
+export const TenantId = z.string().uuid().brand<"TenantId">();
+export type TenantId = z.infer<typeof TenantId>;
+export const Role = z.enum(["owner", "member", "provider"]);
+export type Role = z.infer<typeof Role>;
+
+// Subscription (no grace period; request-time enforcement authoritative)
+export const SubscriptionStatus = z.enum([
+  "pending",
+  "active",
+  "suspended",
+  "revoked",
+  "expired",
+]);
+export type SubscriptionStatus = z.infer<typeof SubscriptionStatus>;
+export const Subscription = z.object({
+  botId: z.string().min(1),
+  tenantId: TenantId,
+  plan: z.string().min(1),
+  status: SubscriptionStatus,
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+  limits: z.object({
+    messages: z.number().int().nonnegative(),
+    tokensIn: z.number().int().nonnegative(),
+    tokensOut: z.number().int().nonnegative(),
+  }),
+  paymentRef: z.string().max(120).nullable(),
+});
+export type Subscription = z.infer<typeof Subscription>;
+
+// Bot status token (short-lived; widget refuses answers past validUntil)
+export const BotStatus = z.enum([
+  "pending",
+  "active",
+  "suspended",
+  "revoked",
+  "expired",
+]);
+export type BotStatus = z.infer<typeof BotStatus>;
+export const StatusToken = z.object({
+  botId: z.string().min(1),
+  status: BotStatus,
+  validUntil: z.string().datetime(),
+  manifestMinVersion: z.number().int().nonnegative(),
+  signature: z.string().min(1),
+});
+export type StatusToken = z.infer<typeof StatusToken>;
+
+// FAQ manifest entry + manifest (public content only — never secrets/PII)
+export const FaqEntry = z.object({
+  id: z.string().min(1),
+  q: z.string().min(1).max(2000),
+  a: z.string().min(1).max(8000),
+  contact: z.string().max(500).nullable(),
+});
+export type FaqEntry = z.infer<typeof FaqEntry>;
+export const Manifest = z.object({
+  botId: z.string().min(1),
+  version: z.number().int().nonnegative(),
+  publishedAt: z.string().datetime(),
+  faqs: z.array(FaqEntry).max(500),
+  signature: z.string().min(1),
+});
+export type Manifest = z.infer<typeof Manifest>;
+
+// Chat: server builds history so last turn is always the user (rejects model-final)
+export const ChatRole = z.enum(["user", "assistant", "system"]);
+export type ChatRole = z.infer<typeof ChatRole>;
+export const ChatTurn = z.object({
+  role: ChatRole,
+  content: z.string().min(1).max(16000),
+});
+export type ChatTurn = z.infer<typeof ChatTurn>;
+export const ChatRequest = z
+  .object({
+    sessionToken: z.string().min(1),
+    message: z.string().min(1).max(4000),
+    idempotencyKey: z.string().uuid(),
+  })
+  .strict();
+export type ChatRequest = z.infer<typeof ChatRequest>;
+
+/** Fail-closed: history ending in a non-user turn is rejected before any LLM call. */
+export function assertHistoryEndsWithUser(history: ChatTurn[]): void {
+  const last = history[history.length - 1];
+  if (!last || last.role !== "user") {
+    throw new Error("history must end with a user turn");
+  }
+}
+
+/** Status gate for cached FAQ answers (≤15 min staleness; fail closed). */
+export function isStatusValidForFaq(
+  token: StatusToken,
+  now: Date = new Date(),
+): boolean {
+  if (token.status !== "active") return false;
+  return new Date(token.validUntil).getTime() > now.getTime();
+}
+
+// ---- P1 onboarding contracts (docs/API_AND_EVENT_CONTRACTS.md) ----
+
+// Client profile: everything nullable except Google-verified email + terms.
+export const AccountProfile = z.object({
+  primaryEmail: z.string().email(),
+  orgName: z.string().max(200).nullable(),
+  industry: z.string().max(200).nullable(),
+  websiteUrls: z.array(z.string().url().max(500)).max(10).nullable(),
+  country: z.string().max(100).nullable(),
+  timezone: z.string().max(100).nullable(),
+  logoUrl: z.string().url().max(500).nullable(),
+  brandColor: z.string().max(20).nullable(),
+  billingName: z.string().max(200).nullable(),
+  billingEmail: z.string().email().max(200).nullable(),
+  billingPhone: z.string().max(50).nullable(),
+  billingAddress: z.string().max(1000).nullable(),
+  taxNumber: z.string().max(100).nullable(),
+  contactCard: z.string().max(2000).nullable(),
+  termsVersion: z.string().min(1),
+  termsAcceptedAt: z.string().datetime(),
+});
+export type AccountProfile = z.infer<typeof AccountProfile>;
+
+export const ServiceRequestStatus = z.enum([
+  "pending",
+  "approved",
+  "rejected",
+]);
+export type ServiceRequestStatus = z.infer<typeof ServiceRequestStatus>;
+export const ServiceRequest = z.object({
+  intendedUse: z.string().max(2000).nullable(),
+  expectedTraffic: z.string().max(500).nullable(),
+  plannedSources: z.array(z.string().max(500)).max(20).nullable(),
+  requestedPlan: z.string().max(100).nullable(),
+});
+export type ServiceRequest = z.infer<typeof ServiceRequest>;
+export const StoredServiceRequest = ServiceRequest.extend({
+  id: z.string().min(1),
+  tenantId: TenantId,
+  status: ServiceRequestStatus,
+  createdAt: z.string().datetime(),
+  decidedAt: z.string().datetime().nullable(),
+  decideReason: z.string().max(1000).nullable(),
+});
+export type StoredServiceRequest = z.infer<typeof StoredServiceRequest>;
+
+export const MemberRole = z.enum(["owner", "member"]);
+export type MemberRole = z.infer<typeof MemberRole>;
+export const Member = z.object({
+  id: z.string().min(1),
+  tenantId: TenantId,
+  email: z.string().email(),
+  name: z.string().max(200).nullable(),
+  phone: z.string().max(50).nullable(),
+  role: MemberRole,
+  lastSignInAt: z.string().datetime().nullable(),
+});
+export type Member = z.infer<typeof Member>;
+
+// Allowed origin: hostname (optionally with port). Enforced server-side on every visitor call.
+const ORIGIN_RE = /^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/i;
+export const OriginValue = z
+  .string()
+  .min(1)
+  .max(253)
+  .refine((v) => ORIGIN_RE.test(v), "invalid origin hostname");
+export type OriginValue = z.infer<typeof OriginValue>;
+
+// Subscription change: every mutation needs a reason; suspend/revoke need confirm:true.
+export const SubscriptionChange = z.object({
+  status: SubscriptionStatus,
+  reason: z.string().min(1).max(1000),
+  confirm: z.boolean().default(false),
+  endAt: z.string().datetime().optional(),
+});
+export type SubscriptionChange = z.infer<typeof SubscriptionChange>;
+
+export function requiresConfirmFor(status: SubscriptionStatus): boolean {
+  return status === "suspended" || status === "revoked";
+}
+
+export const ProvisionResult = z.object({
+  botId: z.string().min(1),
+  tenantId: TenantId,
+  publicWidgetId: z.string().min(1),
+  subscription: Subscription,
+});
+export type ProvisionResult = z.infer<typeof ProvisionResult>;
+
+// ---- P2 knowledge contracts (docs/PRODUCT_REQUIREMENTS.md §5) ----
+
+/** Hard limits: changing these changes cost + storage for every tenant. */
+export const MAX_DOC_BYTES = 20 * 1024 * 1024;
+export const MAX_DOCS_PER_TENANT = 50;
+export const CHUNK_SIZE_CHARS = 1000;
+export const CHUNK_OVERLAP_CHARS = 200;
+export const MAX_REDIRECTS = 3;
+export const MAX_FETCH_BYTES = 5 * 1024 * 1024;
+
+export const DocumentSource = z.enum(["pdf", "url", "text"]);
+export type DocumentSource = z.infer<typeof DocumentSource>;
+export const DocumentIngest = z.object({
+  source: DocumentSource,
+  /** text: raw content. url: http(s) URL. pdf: base64 bytes (%PDF magic enforced). */
+  content: z.string().min(1).max(MAX_DOC_BYTES),
+  contentType: z.string().max(200).nullable(),
+});
+export type DocumentIngest = z.infer<typeof DocumentIngest>;
+
+export const Chunk = z.object({
+  index: z.number().int().nonnegative(),
+  text: z.string().min(1),
+  tokenEstimate: z.number().int().nonnegative(),
+});
+export type Chunk = z.infer<typeof Chunk>;
+
+export const IngestJobStatus = z.enum([
+  "pending",
+  "running",
+  "active",
+  "failed",
+]);
+export type IngestJobStatus = z.infer<typeof IngestJobStatus>;
+export const IngestJob = z.object({
+  id: z.string().min(1),
+  tenantId: TenantId,
+  botId: z.string().min(1),
+  source: DocumentSource,
+  status: IngestJobStatus,
+  version: z.number().int().nonnegative(),
+  chunkCount: z.number().int().nonnegative(),
+  error: z.string().max(1000).nullable(),
+  createdAt: z.string().datetime(),
+});
+export type IngestJob = z.infer<typeof IngestJob>;
+
+export const RetrievalHit = z.object({
+  chunkIndex: z.number().int().nonnegative(),
+  jobId: z.string().min(1),
+  text: z.string().min(1),
+  score: z.number(),
+});
+export type RetrievalHit = z.infer<typeof RetrievalHit>;
+
+// ---- P3 local-FAQ contracts (docs/WIDGET_SPEC.md) ----
+
+/** Short-lived status re-checked at least every 15 min; fail closed past expiry. */
+export const STATUS_TTL_SECONDS = 15 * 60;
+
+/** Client-authored FAQ; public-disclosure confirmation recorded at approval. */
+export const FaqAuthor = z.object({
+  q: z.string().min(1).max(2000),
+  a: z.string().min(1).max(8000),
+  contact: z.string().max(500).nullable(),
+});
+export type FaqAuthor = z.infer<typeof FaqAuthor>;
+
+export const FaqApproval = z.object({
+  /** The client confirms this Q&A is approved for public disclosure. */
+  disclosureConfirmed: z.literal(true),
+});
+export type FaqApproval = z.infer<typeof FaqApproval>;
+
+export const FaqRecordStatus = z.enum(["draft", "approved"]);
+export type FaqRecordStatus = z.infer<typeof FaqRecordStatus>;

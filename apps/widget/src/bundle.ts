@@ -1,0 +1,137 @@
+/**
+ * Bundle entry: `<script src=".../widget.js" data-bot="BOT_ID" data-cdn="..." data-api="..." defer></script>`.
+ * Flow: loading -> manifest + status -> ready. Confident local FAQ answers render
+ * with no chat/token/LLM call; otherwise a session-bound SSE-less chat request.
+ * Every cached answer requires fresh valid status; fail closed past expiry.
+ */
+import { isStatusValidForFaq, STATUS_TTL_SECONDS, type Manifest, type StatusToken } from "@ragbot/shared";
+import { createSession, fetchManifest, fetchStatus, postChat, type WidgetConfig } from "./api.js";
+import { evaluateAnswer } from "./gate.js";
+import { matchFaq } from "./matcher.js";
+import { createWidgetUI } from "./ui.js";
+
+export { matchFaq };
+
+interface BootArgs {
+  botId: string;
+  cdnBase: string;
+  apiBase: string;
+  challenge?: string;
+}
+
+export function resolveBootArgs(script: HTMLScriptElement): BootArgs | null {
+  const botId = script.dataset.bot;
+  if (!botId) return null;
+  const src = new URL(script.src, window.location.href);
+  return {
+    botId,
+    cdnBase: script.dataset.cdn ?? src.origin,
+    apiBase: script.dataset.api ?? src.origin.replace("cdn.", "api."),
+    challenge: script.dataset.challenge,
+  };
+}
+
+export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<void> {
+  const cfg: WidgetConfig = { cdnBase: args.cdnBase, apiBase: args.apiBase, botId: args.botId };
+  let manifest: Manifest;
+  let status: StatusToken;
+  let sessionToken: string | null = null;
+
+  const ui = createWidgetUI(host, {
+    onOpen: () => {},
+    onSend: (text) => void handleSend(text),
+  });
+  ui.setState("loading");
+
+  async function refreshStatus(): Promise<StatusToken> {
+    status = await fetchStatus(cfg);
+    return status;
+  }
+
+  async function handleSend(text: string): Promise<void> {
+    ui.addMessage("user", text);
+    try {
+      await refreshStatus();
+    } catch {
+      ui.addMessage("notice", "Could not reach the service. Please try again later.");
+      return;
+    }
+    const verdict = evaluateAnswer({ manifest, status, query: text });
+    if (verdict.kind === "local") {
+      const faq = manifest.faqs.find((f) => f.id === verdict.faqId);
+      if (faq) {
+        ui.addMessage("bot", faq.a);
+        if (faq.contact) ui.addMessage("notice", `Contact: ${faq.contact}`);
+        return;
+      }
+    }
+    if (verdict.kind === "unavailable") {
+      ui.setState("service-unavailable", "This service is currently unavailable.");
+      return;
+    }
+    // Fallback: normal API + token flow (visitor challenge checked server-side).
+    try {
+      ui.setThinking(true);
+      sessionToken ??= await createSession(cfg, {
+        publicWidgetId: args.botId,
+        origin: window.location.hostname,
+        challenge: args.challenge ?? "test-turnstile-pass",
+      });
+      const res = await postChat(cfg, { sessionToken, message: text });
+      ui.addMessage("bot", res.reply);
+    } catch (err) {
+      if (err instanceof Error && /service-unavailable|suspended|revoked|expired/.test(err.message)) {
+        ui.setState("service-unavailable", "This service is currently unavailable.");
+      } else {
+        ui.addMessage("notice", "Something went wrong. Please try again.");
+      }
+    } finally {
+      ui.setThinking(false);
+    }
+  }
+
+  try {
+    [manifest, status] = await Promise.all([fetchManifest(cfg), fetchStatus(cfg)]);
+  } catch {
+    ui.setState("error");
+    ui.addMessage("notice", "Could not load the assistant. Please reload.");
+    return;
+  }
+  if (!isStatusValidForFaq(status)) {
+    ui.setState("service-unavailable", "This service is currently unavailable.");
+    return;
+  }
+  ui.setState("ready");
+  // Cached answers go stale: re-check status at least every 15 min (spec §12).
+  const timer = window.setInterval(() => {
+    void refreshStatus().then((s) => {
+      if (!isStatusValidForFaq(s)) {
+        ui.setState("service-unavailable", "This service is currently unavailable.");
+        window.clearInterval(timer);
+      }
+    });
+  }, STATUS_TTL_SECONDS * 1000);
+  // Offline honesty: cached answers may be stale; fail closed past status expiry.
+  window.addEventListener("offline", () => {
+    ui.addMessage("notice", "You appear to be offline. Answers may be stale; reconnect to refresh.");
+  });
+  window.addEventListener("online", () => {
+    ui.addMessage("notice", "Back online — refreshing status.");
+    void refreshStatus();
+  });
+}
+
+function autoBoot(): void {
+  const script = document.currentScript as HTMLScriptElement | null;
+  if (!script) return;
+  const args = resolveBootArgs(script);
+  if (!args) return;
+  const host = document.createElement("div");
+  host.id = "ragbot-widget";
+  document.body.appendChild(host);
+  void bootWidget(host, args);
+}
+
+if (typeof document !== "undefined" && document.currentScript) {
+  autoBoot();
+}

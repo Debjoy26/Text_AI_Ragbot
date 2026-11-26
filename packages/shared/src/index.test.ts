@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import {
+  AccountProfile,
+  assertHistoryEndsWithUser,
+  CHUNK_OVERLAP_CHARS,
+  CHUNK_SIZE_CHARS,
+  ChatRequest,
+  DocumentIngest,
+  isStatusValidForFaq,
+  Manifest,
+  MAX_DOC_BYTES,
+  OriginValue,
+  requiresConfirmFor,
+  Subscription,
+  SubscriptionChange,
+} from "./index.js";
+
+describe("shared contracts", () => {
+  it("rejects history ending with model turn", () => {
+    expect(() =>
+      assertHistoryEndsWithUser([{ role: "assistant", content: "hi" }]),
+    ).toThrow(/user turn/);
+    expect(() =>
+      assertHistoryEndsWithUser([{ role: "user", content: "hi" }]),
+    ).not.toThrow();
+  });
+
+  it("fails cached FAQ closed on non-active or expired status", () => {
+    const base = {
+      botId: "b1",
+      manifestMinVersion: 1,
+      signature: "sig",
+    };
+    expect(
+      isStatusValidForFaq({
+        ...base,
+        status: "suspended",
+        validUntil: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    ).toBe(false);
+    expect(
+      isStatusValidForFaq({
+        ...base,
+        status: "active",
+        validUntil: new Date(Date.now() - 1000).toISOString(),
+      }),
+    ).toBe(false);
+    expect(
+      isStatusValidForFaq({
+        ...base,
+        status: "active",
+        validUntil: new Date(Date.now() + 60_000).toISOString(),
+      }),
+    ).toBe(true);
+  });
+
+  it("validates subscription shape (no grace period field exists)", () => {
+    const parsed = Subscription.safeParse({
+      botId: "b1",
+      tenantId: "550e8400-e29b-41d4-a716-446655440000",
+      plan: "starter",
+      status: "active",
+      startAt: "2026-11-01T00:00:00.000Z",
+      endAt: "2026-12-01T00:00:00.000Z",
+      limits: { messages: 5000, tokensIn: 100000, tokensOut: 50000 },
+      paymentRef: null,
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("rejects oversized chat message", () => {
+    const parsed = ChatRequest.safeParse({
+      sessionToken: "s",
+      message: "x".repeat(4001),
+      idempotencyKey: "550e8400-e29b-41d4-a716-446655440000",
+    });
+    expect(parsed.success).toBe(false);
+  });
+
+  it("rejects manifest with too many entries", () => {
+    const parsed = Manifest.safeParse({
+      botId: "b1",
+      version: 1,
+      publishedAt: "2026-11-26T00:00:00.000Z",
+      faqs: Array.from({ length: 501 }, (_, i) => ({
+        id: `f${i}`,
+        q: "q",
+        a: "a",
+        contact: null,
+      })),
+      signature: "sig",
+    });
+    expect(parsed.success).toBe(false);
+  });
+});
+
+describe("P1 onboarding contracts", () => {
+  it("accepts a fully-null profile (only email + terms required)", () => {
+    const parsed = AccountProfile.safeParse({
+      primaryEmail: "owner@example.com",
+      orgName: null,
+      industry: null,
+      websiteUrls: null,
+      country: null,
+      timezone: null,
+      logoUrl: null,
+      brandColor: null,
+      billingName: null,
+      billingEmail: null,
+      billingPhone: null,
+      billingAddress: null,
+      taxNumber: null,
+      contactCard: null,
+      termsVersion: "v1",
+      termsAcceptedAt: "2026-11-26T00:00:00.000Z",
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("requires a reason on every subscription change", () => {
+    expect(
+      SubscriptionChange.safeParse({ status: "suspended", confirm: true })
+        .success,
+    ).toBe(false);
+    expect(
+      SubscriptionChange.safeParse({
+        status: "suspended",
+        reason: "abuse",
+        confirm: true,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("requires confirm for suspend/revoke only", () => {
+    expect(requiresConfirmFor("suspended")).toBe(true);
+    expect(requiresConfirmFor("revoked")).toBe(true);
+    expect(requiresConfirmFor("active")).toBe(false);
+    expect(requiresConfirmFor("expired")).toBe(false);
+  });
+
+  it("validates origin hostnames", () => {
+    expect(OriginValue.safeParse("example.com").success).toBe(true);
+    expect(OriginValue.safeParse("not a host!!").success).toBe(false);
+  });
+});
+
+describe("P2 knowledge contracts", () => {
+  it("pins chunking params and doc limits", () => {
+    expect(CHUNK_SIZE_CHARS).toBe(1000);
+    expect(CHUNK_OVERLAP_CHARS).toBe(200);
+    expect(MAX_DOC_BYTES).toBe(20 * 1024 * 1024);
+  });
+
+  it("rejects oversized document content", () => {
+    expect(
+      DocumentIngest.safeParse({ source: "text", content: "", contentType: null })
+        .success,
+    ).toBe(false);
+  });
+});

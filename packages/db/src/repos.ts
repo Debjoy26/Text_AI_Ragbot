@@ -1,0 +1,303 @@
+import type { TenantDb } from "./pg.js";
+
+/**
+ * Postgres repositories — one per aggregate, tenant always bound by withTenant().
+ * Pure SQL + row mapping; unit-tested with a fake TenantDb (live-DB run is staging-gated).
+ * Array-row protocol: SELECTs return { rows } like node-postgres.
+ */
+
+export interface RowsDb extends TenantDb {
+  query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+}
+
+export interface BotRow {
+  botId: string;
+  tenantId: string;
+  publicWidgetId: string;
+  status: string;
+}
+
+function toBot(r: Record<string, unknown>): BotRow {
+  return {
+    botId: String(r.bot_id ?? r.botid ?? r.id),
+    tenantId: String(r.tenant_id),
+    publicWidgetId: String(r.public_widget_id),
+    status: String(r.status),
+  };
+}
+
+export const BotRepo = {
+  async get(db: RowsDb, botId: string): Promise<BotRow | null> {
+    const res = await db.query("SELECT bot_id, tenant_id, public_widget_id, status FROM bots WHERE bot_id = $1", [botId]);
+    return res.rows.length ? toBot(res.rows[0]) : null;
+  },
+  async findByPublicId(db: RowsDb, publicWidgetId: string): Promise<BotRow | null> {
+    const res = await db.query(
+      "SELECT bot_id, tenant_id, public_widget_id, status FROM bots WHERE public_widget_id = $1",
+      [publicWidgetId],
+    );
+    return res.rows.length ? toBot(res.rows[0]) : null;
+  },
+  async setStatus(db: RowsDb, botId: string, status: string): Promise<void> {
+    await db.query("UPDATE bots SET status = $2 WHERE bot_id = $1", [botId, status]);
+  },
+  async provision(db: RowsDb, tenantId: string, botId: string, publicWidgetId: string): Promise<BotRow> {
+    const res = await db.query(
+      "INSERT INTO bots (bot_id, tenant_id, public_widget_id, status) VALUES ($1, $2, $3, 'active') RETURNING bot_id, tenant_id, public_widget_id, status",
+      [botId, tenantId, publicWidgetId],
+    );
+    return toBot(res.rows[0]);
+  },
+};
+
+export interface SubscriptionRow {
+  botId: string;
+  tenantId: string;
+  plan: string;
+  status: string;
+  startAt: string;
+  endAt: string;
+  messages: number;
+  tokensIn: number;
+  tokensOut: number;
+  paymentRef: string | null;
+}
+
+export const SubscriptionRepo = {
+  async create(
+    db: RowsDb,
+    sub: { botId: string; tenantId: string; plan: string; status: string; startAt: string; endAt: string; messages: number; tokensIn: number; tokensOut: number; paymentRef: string | null },
+  ): Promise<void> {
+    await db.query(
+      "INSERT INTO subscriptions (bot_id, tenant_id, plan, status, start_at, end_at, limits, payment_ref) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+      [
+        sub.botId,
+        sub.tenantId,
+        sub.plan,
+        sub.status,
+        sub.startAt,
+        sub.endAt,
+        JSON.stringify({ messages: sub.messages, tokensIn: sub.tokensIn, tokensOut: sub.tokensOut }),
+        sub.paymentRef,
+      ],
+    );
+  },
+  async get(db: RowsDb, botId: string): Promise<SubscriptionRow | null> {
+    const res = await db.query(
+      "SELECT bot_id, tenant_id, plan, status, start_at, end_at, (limits->>'messages')::int AS messages, (limits->>'tokensIn')::int AS tokens_in, (limits->>'tokensOut')::int AS tokens_out, payment_ref FROM subscriptions WHERE bot_id = $1",
+      [botId],
+    );
+    if (!res.rows.length) return null;
+    const r = res.rows[0];
+    return {
+      botId: String(r.bot_id),
+      tenantId: String(r.tenant_id),
+      plan: String(r.plan),
+      status: String(r.status),
+      startAt: String(r.start_at),
+      endAt: String(r.end_at),
+      messages: Number(r.messages),
+      tokensIn: Number(r.tokens_in),
+      tokensOut: Number(r.tokens_out),
+      paymentRef: (r.payment_ref as string | null) ?? null,
+    };
+  },
+  async setStatus(db: RowsDb, botId: string, status: string, reason: string): Promise<void> {
+    await db.query("UPDATE subscriptions SET status = $2 WHERE bot_id = $1", [botId, status]);
+    await db.query(
+      "INSERT INTO audit_log (tenant_id, actor, action, entity, reason) VALUES ((SELECT tenant_id FROM bots WHERE bot_id = $1), 'provider', 'subscription.change', $2, $3)",
+      [botId, `bot:${botId}`, reason],
+    );
+  },
+};
+
+export const OriginRepo = {
+  async list(db: RowsDb, botId: string): Promise<string[]> {
+    const res = await db.query("SELECT origin FROM bot_origins WHERE bot_id = $1 ORDER BY origin", [botId]);
+    return res.rows.map((r) => String(r.origin));
+  },
+  async add(db: RowsDb, botId: string, origin: string, addedBy: string): Promise<void> {
+    await db.query(
+      "INSERT INTO bot_origins (bot_id, tenant_id, origin, added_by) SELECT $1, tenant_id, $2, $3 FROM bots WHERE bot_id = $1 ON CONFLICT DO NOTHING",
+      [botId, origin, addedBy],
+    );
+  },
+};
+
+export const RequestRepo = {
+  async create(
+    db: RowsDb,
+    tenantId: string,
+    accountId: string,
+    req: { intendedUse: string | null; expectedTraffic: string | null; plannedSources: string[] | null; requestedPlan: string | null },
+  ): Promise<string> {
+    const res = await db.query(
+      "INSERT INTO service_requests (tenant_id, account_id, intended_use, expected_traffic, planned_sources, requested_plan, status) VALUES ($1, $2, $3, $4, $5, $6, 'pending') RETURNING id",
+      [tenantId, accountId, req.intendedUse, req.expectedTraffic, JSON.stringify(req.plannedSources), req.requestedPlan],
+    );
+    return String(res.rows[0].id);
+  },
+  async decide(db: RowsDb, requestId: string, status: "approved" | "rejected", reason: string | null): Promise<void> {
+    await db.query(
+      "UPDATE service_requests SET status = $2, decide_reason = $3, decided_at = now() WHERE id = $1",
+      [requestId, status, reason],
+    );
+  },
+};
+
+export interface ChunkRow {
+  chunkIndex: number;
+  text: string;
+  embedding: number[];
+}
+
+export const KnowledgeRepo = {
+  /** Atomic ingest: insert doc + chunks, supersede previous active version of the same key. */
+  async ingest(
+    db: RowsDb,
+    args: { tenantId: string; botId: string; key: string; source: string; chunks: { text: string; embedding: number[] }[] },
+  ): Promise<{ docId: string; version: number }> {
+    const doc = await db.query(
+      "INSERT INTO documents (tenant_id, bot_id, source, uri, status, version, embedding_model) VALUES ($1, $2, $3, $4, 'active', (SELECT COALESCE(MAX(version), 0) + 1 FROM documents WHERE bot_id = $2 AND uri = $4), 'gemini-embedding-2') RETURNING id, version",
+      [args.tenantId, args.botId, args.source, args.key],
+    );
+    const docId = String(doc.rows[0].id);
+    const version = Number(doc.rows[0].version);
+    await db.query("UPDATE documents SET status = 'superseded' WHERE bot_id = $1 AND uri = $2 AND id <> $3 AND status = 'active'", [
+      args.botId,
+      args.key,
+      docId,
+    ]);
+    for (const [i, c] of args.chunks.entries()) {
+      await db.query(
+        "INSERT INTO chunks (tenant_id, document_id, chunk_index, text, token_estimate, embedding) VALUES ($1, $2, $3, $4, $5, $6)",
+        [args.tenantId, docId, i, c.text, Math.ceil(c.text.length / 4), JSON.stringify(c.embedding)],
+      );
+    }
+    await db.query("INSERT INTO ingest_jobs (tenant_id, bot_id, document_id, source, status, version, chunk_count) VALUES ($1, $2, $3, $4, 'active', $5, $6)", [
+      args.tenantId,
+      args.botId,
+      docId,
+      args.source,
+      version,
+      args.chunks.length,
+    ]);
+    return { docId, version };
+  },
+  async activeChunks(db: RowsDb, botId: string, queryEmbedding: number[], topK: number): Promise<ChunkRow[]> {
+    const res = await db.query(
+      `SELECT chunk_index, text FROM chunks WHERE document_id IN
+         (SELECT id FROM documents WHERE bot_id = $1 AND status = 'active')
+       ORDER BY embedding <=> $2 LIMIT $3`,
+      [botId, JSON.stringify(queryEmbedding), topK],
+    );
+    return res.rows.map((r) => ({ chunkIndex: Number(r.chunk_index), text: String(r.text), embedding: [] }));
+  },
+};
+
+export const FaqRepo = {
+  async author(db: RowsDb, tenantId: string, botId: string, q: string, a: string, contact: string | null): Promise<string> {
+    const res = await db.query(
+      "INSERT INTO faqs (tenant_id, bot_id, q, a, contact, status) VALUES ($1, $2, $3, $4, $5, 'draft') RETURNING id",
+      [tenantId, botId, q, a, contact],
+    );
+    return String(res.rows[0].id);
+  },
+  async approve(db: RowsDb, faqId: string): Promise<void> {
+    await db.query("UPDATE faqs SET status = 'approved', disclosure_confirmed_at = now() WHERE id = $1", [faqId]);
+  },
+  async approved(db: RowsDb, botId: string): Promise<{ id: string; q: string; a: string; contact: string | null }[]> {
+    const res = await db.query("SELECT id, q, a, contact FROM faqs WHERE bot_id = $1 AND status = 'approved' ORDER BY created_at", [botId]);
+    return res.rows.map((r) => ({
+      id: String(r.id),
+      q: String(r.q),
+      a: String(r.a),
+      contact: (r.contact as string | null) ?? null,
+    }));
+  },
+  async publish(db: RowsDb, tenantId: string, botId: string, faqs: { id: string; q: string; a: string; contact: string | null }[], signature: string): Promise<number> {
+    const cur = await db.query("SELECT COALESCE(MAX(version), 0) AS v FROM manifests WHERE bot_id = $1", [botId]);
+    const version = Number(cur.rows[0]?.v ?? 0) + 1;
+    await db.query("INSERT INTO manifests (tenant_id, bot_id, version, faqs, signature) VALUES ($1, $2, $3, $4, $5)", [
+      tenantId,
+      botId,
+      version,
+      JSON.stringify(faqs),
+      signature,
+    ]);
+    await db.query("UPDATE faqs SET manifest_version = $2 WHERE bot_id = $1 AND status = 'approved'", [botId, version]);
+    return version;
+  },
+};
+
+export interface UsageDelta {
+  messages: number;
+  tokensIn: number;
+  tokensOut: number;
+}
+
+export const UsageRepo = {
+  /** Row-level atomic upsert; returns post-update counters for limit comparison. */
+  async consume(
+    db: RowsDb,
+    tenantId: string,
+    botId: string,
+    month: string,
+    delta: UsageDelta,
+  ): Promise<{ messages: number; tokensIn: number; tokensOut: number }> {
+    const res = await db.query(
+      `INSERT INTO usage_monthly (tenant_id, bot_id, month, messages, tokens_in, tokens_out)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (tenant_id, bot_id, month) DO UPDATE SET
+         messages = usage_monthly.messages + EXCLUDED.messages,
+         tokens_in = usage_monthly.tokens_in + EXCLUDED.tokens_in,
+         tokens_out = usage_monthly.tokens_out + EXCLUDED.tokens_out
+       RETURNING messages, tokens_in, tokens_out`,
+      [tenantId, botId, month, delta.messages, delta.tokensIn, delta.tokensOut],
+    );
+    const r = res.rows[0];
+    return { messages: Number(r.messages), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out) };
+  },
+  async read(db: RowsDb, tenantId: string, botId: string, month: string): Promise<UsageDelta> {
+    const res = await db.query("SELECT messages, tokens_in, tokens_out FROM usage_monthly WHERE tenant_id = $1 AND bot_id = $2 AND month = $3", [
+      tenantId,
+      botId,
+      month,
+    ]);
+    if (!res.rows.length) return { messages: 0, tokensIn: 0, tokensOut: 0 };
+    const r = res.rows[0];
+    return { messages: Number(r.messages), tokensIn: Number(r.tokens_in), tokensOut: Number(r.tokens_out) };
+  },
+};
+
+export const MessageRepo = {
+  async log(
+    db: RowsDb,
+    tenantId: string,
+    botId: string,
+    conversationKey: string,
+    turns: { role: string; content: string; tokensIn: number; tokensOut: number; citations: string[] }[],
+  ): Promise<void> {
+    const conv = await db.query(
+      "INSERT INTO conversations (tenant_id, bot_id, visitor_key, status) VALUES ($1, $2, $3, 'open') RETURNING id",
+      [tenantId, botId, conversationKey],
+    );
+    const convId = String(conv.rows[0].id);
+    for (const t of turns) {
+      await db.query(
+        "INSERT INTO messages (tenant_id, conversation_id, role, content, tokens_in, tokens_out, citations) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        [tenantId, convId, t.role, t.content, t.tokensIn, t.tokensOut, JSON.stringify(t.citations)],
+      );
+    }
+  },
+};
+
+export const OutboxRepo = {
+  async enqueue(db: RowsDb, tenantId: string | null, kind: "email" | "purge" | "notice", payload: unknown): Promise<void> {
+    await db.query("INSERT INTO outbox (tenant_id, kind, payload, status) VALUES ($1, $2, $3, 'pending')", [
+      tenantId,
+      kind,
+      JSON.stringify(payload),
+    ]);
+  },
+};

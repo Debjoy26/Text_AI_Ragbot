@@ -1,0 +1,32 @@
+{
+  "name": "@ragbot/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "eslint src --max-warnings=0",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "node ./dist/index.js",
+    "start:worker": "node ./dist/worker.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@ragbot/db": "workspace:*",
+    "@ragbot/email": "workspace:*",
+    "@ragbot/llm": "workspace:*",
+    "@ragbot/shared": "workspace:*",
+    "fastify": "^5.0.0",
+    "pg": "^8.13.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.5.0",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^3.0.0"
+  }
+}

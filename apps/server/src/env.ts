@@ -1,0 +1,32 @@
+import { z } from "zod";
+
+const Env = z.object({
+  PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z
+    .string()
+    .min(1)
+    .default("postgres://postgres:postgres@localhost:5432/ragbot"),
+  SESSION_POOLER_URL: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),
+  EMBEDDING_DIMENSIONS: z.coerce.number().int().default(768),
+  API_PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
+  SESSION_SECRET: z.string().min(8).default("p3-dev-session-secret"),
+  MANIFEST_SECRET: z.string().min(8).default("p3-dev-manifest-secret"),
+  STORE_BACKEND: z.enum(["memory", "pg"]).default("memory"),
+});
+
+export type AppEnv = z.infer<typeof Env>;
+
+/** Fail fast at startup — never boot with invalid env. */
+export function loadEnv(raw: Record<string, string | undefined> = process.env): AppEnv {
+  const parsed = Env.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`invalid env: ${parsed.error.message}`);
+  }
+  if (parsed.data.EMBEDDING_DIMENSIONS !== 768) {
+    throw new Error("EMBEDDING_DIMENSIONS must be 768 (Gate 1 pin)");
+  }
+  return parsed.data;
+}

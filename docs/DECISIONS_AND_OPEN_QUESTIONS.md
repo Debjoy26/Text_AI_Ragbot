@@ -1,0 +1,48 @@
+# Decisions and Open Questions (Draft)
+
+**Status:** Proposed (living log) | **Source:** v3 §§3, 5, 18. Format: decision · source · status · date.
+
+## Accepted (do not reopen without concrete problem)
+
+- Chat `gemini-3.5-flash-lite` (owner-paid key); claims re-verified except retirement/price (Unverified 26 Nov 2026) · owner + `ai.google.dev/.../models/gemini-3.5-flash-lite`, `/changelog`, `/deprecations` · Accepted 26 Nov 2026.
+- Embeddings `gemini-embedding-2 @768` → `vector(768)`; provider-neutral interface · Gate 1 lookup (`.../docs/embeddings`, `/deprecations`) · Accepted 26 Nov 2026.
+- Manual billing; no gateway/invoicing/card data · owner · Accepted.
+- No Docker/AWS by default · owner + Gate 2 · Accepted.
+- Monorepo layout + §3A parity (WSL2, pnpm, Fastify+pg-boss, Vite SPAs, SQL migrations, Zod) · owner · Accepted (versions pinned at P0).
+- Google-sign-in-only clients; 2SV in terms (residual risk) · owner · Accepted.
+- Brevo email (+SPF/DKIM/DMARC runbook) · Gate 2 · Accepted.
+- Owner/Member roles; 1–3 allowlisted staff; ID reuse on restore; no grace (7d+1d notices); metadata-by-default + grant-gated content · owner · Accepted.
+- Shadow DOM MVP · Gate 1–2 · Accepted (iframe only if proven needed).
+- Audit 12 mo + pseudonymize on offboarding · Accepted.
+- Stack B (Supabase Mumbai + Render Singapore + Cloudflare + Brevo) · Gate 2 · Accepted 26 Nov 2026.
+- Tenant isolation = app-primary + RLS · Gate 2 · Accepted.
+- Provider identity = Cloudflare Access (fall back to 2nd project only if §7 unmet) · Gate 2 rule 8 · Accepted.
+- Text-PDF-only MVP (scanned rejected) · §3A rule 1 · Accepted.
+- Fail-closed expiry beats offline; paid-safe tiers beat free; PITR deferred to ~100 tenants · §1 · Accepted.
+
+## Corrected at Gate 2
+
+- "Render Blueprints are paid" → **free on all plans** (`render.com/pricing`) · Corrected 26 Nov 2026 (scripted setup kept for portability).
+- "Free tiers suffice" → **rejected** for web-sleep, DB backups/logs, Gemini training-use · §1 · Corrected.
+
+## P4 security review (26 Nov 2026 — local implementation; staging re-run required)
+
+Reviewed: tenant isolation (app predicates + RLS SQL, cross-tenant tests API/vector/storage/suspended paths) · auth stubs clearly marked test-only (real Google-JWT + Access verification is a staging gate) · HMAC session/status secrets default dev-only (staging requires strong secrets) · SSRF guards app-level (host egress still Open item 1) · PII redaction best-effort (real DLP review with counsel pre-launch) · no secrets committed (`.env.example` only) · no paid calls made (fake provider throughout). Residual risks: in-memory stores (PG-backed swap at staging), live-RDBMS + pgvector + Turnstile + purge untested locally, matcher/MIN_SCORE need calibration on real embeddings, generation pricing still Unverified.
+
+## Open (Gate 4+ or counsel)
+
+1. Fetcher egress controls (host firewall vs proxy) — Open, P2.
+2. Exact generation $/1M + rate/data terms at implementation — Open, P0 (Unverified 26 Nov 2026).
+3. Kysely vs Drizzle; matcher thresholds; widget KB budget — Open, P0/P3.
+4. Tax/invoice counsel; terms/privacy-notice counsel (incl. 2SV, DPDP/GDPR); `.in` renewal; uptime-vendor re-check — Open, pre-launch.
+5. Abuse-report contact + takedown SLA text — Open, P4 docs.
+6. ~~Budget ceiling (INR) — owner sets post-Gate 2.~~ **Dropped by owner (26 Nov 2026)** — no ceiling; per-tenant budgets + kill switches + global stop + spend alerts are the cost control.
+
+## P5 UI pins (26 Nov 2026 — verified via `pnpm -r build`)
+
+- Widget bundle: **esbuild 0.28.2** IIFE (`dist/widget.js`, 69.9 KB minified), single-file, no runtime deps. DOM tests: **happy-dom 21.0.4** (vitest environment). Matcher 0.55 / ambiguity 0.08; status recheck 15 min per spec §12.
+- Portal + console: **Vite 8.4.0 + @vitejs/plugin-react 6.3.0 + React 19.3.1** SPAs, static `dist/`, API base configurable. Local dev uses pasted test tokens; staging uses Google sign-in (portal) and Cloudflare Access (console).
+- Playwright browser e2e deferred to staging (needs hosted env + browsers); server + happy-dom coverage stands in locally (75 tests).
+- **Render cost correction (26 Nov 2026, owner report):** the Blueprint *YAML/IaC itself* is free, but every compute service it provisions bills (Starter $7/mo each). Staging therefore skips the Blueprint: manual Free-tier web service (sleeps; wake before use) + free static sites + in-process jobs (the API already runs the scheduler; the dedicated worker is a production-scale concern). Production always-on ≈ $14/mo (api + worker) + free statics.
+- **P7 hardening (26 Nov 2026):** `@fastify/cors 11.x` pinned (allowlist, not `*`); exact-origin matching replaces substring check (documented spoof class closed); `idempotencyKey` replays without double budget; SSE as progressive enhancement over the same grounded payload; ingest body cap 21 MB; `:6543` refused at boot; memory bounds (10k rate keys / 36 tenant-months / 10k audits / 500 unanswered / 1k idempotency keys); unanswered queue stored redacted, never auto-published. Test count: 96.
+- **P8 local readiness (26 Nov 2026):** jobs run in-process against the memory model locally (same checks the staging worker runs against PG); `start()` wires jobs + graceful shutdown; app booted on :3000, `pnpm smoke` → **SMOKE PASS** (grounded chat, FAQ publish, suspend → 403, restore). Server stopped afterward; no prod data touched.

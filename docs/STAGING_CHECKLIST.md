@@ -1,0 +1,42 @@
+# Staging Launch Checklist (P7)
+
+**Status:** Open — owner action required. Nothing here runs without your explicit approval per §21. I cannot create accounts, generate keys, or deploy; you (or someone you authorize) do the dashboard steps, I verify from outputs you paste (never paste secret *values* — names and fingerprints only).
+
+## 0. Prerequisites (all in hand)
+
+- [ ] Repo green on `main`: `pnpm install --frozen-lockfile && pnpm -r lint && pnpm -r build && pnpm -r test`
+- [ ] Generation $/1M for `gemini-3.5-flash-lite` read from the official pricing page and recorded in `TECHNOLOGY_AND_DEPLOYMENT_DECISION.md`
+- [x] Budget ceiling: **dropped by owner decision (26 Nov 2026)** — spend is bounded by per-tenant budgets, kill switches, global LLM stop, and provider spend alerts instead.
+
+## 1. Accounts + secrets inventory (names only — values live in secret stores)
+
+| # | Secret | Where created | Where pasted |
+|---|---|---|---|
+| 1 | Supabase `DATABASE_URL` + pooler URL (session `:5432`, ap-south-1) | Supabase dashboard → new project | Render api + worker env (`SESSION_POOLER_URL`), local `.env` never |
+| 2 | `GEMINI_API_KEY` (paid project, spend cap + alert set day one) | Google AI Studio / Cloud Console | Render api + worker env |
+| 3 | `SESSION_SECRET`, `MANIFEST_SECRET` (32+ random chars each) | `openssl rand -hex 32` locally | Render api env |
+| 4 | Brevo SMTP/API key + verified sender domain (SPF/DKIM/DMARC) | Brevo dashboard + DNS | Later (email still sink until then) |
+| 5 | Provider allowlist emails for Cloudflare Access | Cloudflare Zero Trust | Access policy |
+| 6 | `SMOKE_CLIENT_TOKEN` (uuid you generate) + `SMOKE_PROVIDER_TOKEN` | You mint locally | Your shell only, for the smoke run |
+
+## 2. Order of operations
+
+1. **Supabase:** new project in Mumbai (`ap-south-1`), enable pgvector, note pooler session URL. Free tier is fine for staging; Pro only if you want backups there too.
+2. **Migrate staging:** **Done 26 Nov 2026** — `001–004` applied to Supabase Mumbai (`ap-south-1`, session pooler `:5432`); output `applied: 001_init.sql, 002_onboarding.sql, 003_knowledge.sql, 004_persistence.sql`. (Lesson: URL-encode DB passwords containing `#`/`@`.)
+3. **Render (manual — Blueprint compute is paid, so staging skips it):**
+   - **Static sites (free, ×2):** portal → build `pnpm install --frozen-lockfile && pnpm --filter @ragbot/portal build`, publish `apps/portal/dist`; console likewise (`@ragbot/console`, `apps/console/dist`).
+   - **Web service `ragbot-api` (Free; sleeps after 15 min idle — open the URL and wait ~1 min to wake before testing):** build `pnpm install --frozen-lockfile && pnpm -r build`, start `pnpm --filter @ragbot/server start`. Env: `NODE_VERSION=24`, `STORE_BACKEND=pg`, `SESSION_POOLER_URL`, `GEMINI_API_KEY`, `SESSION_SECRET`, `MANIFEST_SECRET`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_MODEL=gemini-embedding-2`, `API_PUBLIC_BASE_URL` (the api URL itself).
+   - **No worker on staging:** the API process already runs the expiry/notice scheduler in-process (see `start()`); the dedicated worker service is a production-scale concern.
+   - Confirm `/health` on the api URL.
+4. **Cloudflare:** DNS for `api/portal/console/cdn` staging subdomains, proxy on, Turnstile widget keys (test keys stay local). Purge rule: single-file purge on manifest/status paths.
+5. **Smoke:** `SMOKE_BASE_URL=<api> SMOKE_CLIENT_TOKEN=test-client:<uuid>:owner SMOKE_PROVIDER_TOKEN=test-provider SMOKE_ORIGIN=<staging-test-host> pnpm smoke` → expect `SMOKE PASS`. Paste the last 5 lines.
+6. **Restore rehearsal:** snapshot the staging DB, restore to a scratch project, re-run smoke read-only steps. Record date + duration in `ROADMAP_AND_STATUS.md`.
+7. **Spend alerts:** Gemini budget alert, Supabase/Render usage alerts at 70/90%. Screenshot or confirm.
+
+## 3. Go / no-go to production
+
+- [ ] Smoke green on staging, restore rehearsal recorded
+- [ ] Real Turnstile + Brevo + Access verified (not test tokens)
+- [ ] Playwright e2e written against staging (deferred item from P5)
+- [ ] Legal review of privacy notice/terms (incl. 2SV clause, DPDP/GDPR notes)
+- [ ] Your explicit production approval (separate message)

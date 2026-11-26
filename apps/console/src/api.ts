@@ -1,0 +1,42 @@
+/** Provider API wrapper. Staging: Cloudflare Access + allowlist supply identity; local dev pastes a test token. */
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+  ) {
+    super(code);
+  }
+}
+
+export function createConsole(apiBase: string, token: string) {
+  async function call<T>(path: string, init?: RequestInit): Promise<T> {
+    const res = await fetch(`${apiBase}${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init?.headers },
+    });
+    const body = (await res.json().catch(() => ({}))) as T & { code?: string };
+    if (!res.ok) throw new ApiError(res.status, (body as { code?: string }).code ?? `http-${res.status}`);
+    return body as T;
+  }
+  return {
+    approve: (requestId: string) =>
+      call(`/p/requests/${requestId}/approve`, { method: "POST", body: JSON.stringify({}) }),
+    reject: (requestId: string, reason: string) =>
+      call(`/p/requests/${requestId}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
+    changeSubscription: (botId: string, status: string, reason: string, confirm: boolean, endAt?: string) =>
+      call(`/p/subscriptions/${botId}`, {
+        method: "PUT",
+        body: JSON.stringify({ status, reason, confirm, endAt }),
+      }),
+    kill: (botId: string, reason: string) =>
+      call(`/p/bots/${botId}/kill`, { method: "POST", body: JSON.stringify({ reason, confirm: true }) }),
+    restore: (botId: string, reason: string) =>
+      call(`/p/bots/${botId}/restore`, { method: "POST", body: JSON.stringify({ reason }) }),
+    llmStop: (reason: string) =>
+      call("/p/llm/stop", { method: "POST", body: JSON.stringify({ reason }) }),
+    llmResume: () => call("/p/llm/resume", { method: "POST", body: JSON.stringify({}) }),
+    botStatus: (botId: string) => call<{ status: string }>(`/m/${botId}/status`),
+  };
+}
+
+export type ConsoleApi = ReturnType<typeof createConsole>;

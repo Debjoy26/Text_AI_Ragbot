@@ -1,0 +1,42 @@
+# Widget Spec (Draft)
+
+**Status:** Proposed | **Source:** v3 §§10–12. Isolation: Shadow DOM Accepted; max staleness 15 min Accepted.
+
+## 1. Snippet + bundle
+
+```html
+<script src="https://cdn.<domain>/v1/widget.js" data-bot="BOT_PUBLIC_ID" defer></script>
+```
+
+Versioned immutable: `/v1.2.3/widget.js` (1-yr immutable). Movable channel `/v1/widget.js` → latest vetted (short cache + purge on release). Install instructions issued post-approval only. Removing snippet removes bot immediately. No secrets/keys/prompts/private data in bundle. Size budget set at implementation (target ≤80 KB gzip, Status: Open). Browser support + CSP + cross-origin documented in portal install guide.
+
+## 2. Isolation (Accepted: Shadow DOM)
+
+Shadow DOM for style/DOM isolation at MVP (lower a11y/tooling cost than iframe). Compare recorded Gate 2: iframe wins only if strict host-CSS/JS isolation or `frame-ancestors` sandboxing required. CSP: host must allow `script-src cdn.<domain>`, `connect-src api.<domain>`, `frame-src` none at MVP; document `frame-ancestors` guidance if iframe adopted later. Accessibility: WCAG 2.1 AA — focus trap, Esc close, keyboard nav, aria-live for answers, contrast, reduced-motion.
+
+## 3. States
+
+loading → ready ⇄ expanded/minimized; error (retry), offline (queue nothing, show notice), service-unavailable (suspended/expired/revoked or status invalid).
+
+## 4. Manifest + matcher (Path B local answers)
+
+- `GET https://cdn.<domain>/m/<BOT_ID>/manifest.<ver>.json` — `{version, published_at, faqs: [{id, q, a, contact?}], signature}` — public approved content only, long cache (immutable per version).
+- Deterministic matcher default (normalized token-overlap/Jaccard + threshold, Status: Proposed; alternatives — tiny WASM embedding, backend classify — deferred). Thresholds + max entries + refresh recorded here at implementation; never cache unreviewed model output.
+- Confident hit ⇒ render locally, **no `/v/chat`, no token, no LLM**. Else token + SSE path.
+- Manifest unloadable ⇒ safe fallback to API path (never block chat); API path itself still status-gated.
+
+## 5. Expiry / revocation (fail-closed wins over offline)
+
+- `GET .../status` (or short-lived signed status token): `{bot, status, valid_until, manifest_min_version, signature}` — short cache (`max-age=60`), re-checked every ≤15 min and each page load.
+- Every cached answer requires fresh valid status; past `valid_until` or unreachable ⇒ `service-unavailable`, never extend validity offline.
+- Suspend/expire/revoke ⇒ server publishes **tombstone** (`status ≠ active`) + Cloudflare single-file purge (Instant Purge). Residual window: stale tab may answer until next check (≤15 min) — stated honestly in client docs.
+
+## 6. Privacy notice points
+
+Pre-engagement loads (bundle + manifest) expose visitor IP to CDN — notice: "Loading the chat icon may share your IP with our CDN." Post-engagement (open/chat) adds API + Turnstile — notice + minimal consent before first message. Turnstile named as subprocessor. No conversation text persisted in browser storage without explicit justification (default: none).
+
+## 7. Implementation status (P5, Verified 26 Nov 2026)
+
+- Bundle: `apps/widget` esbuild IIFE `dist/widget.js` (69.9 KB minified, no runtime deps). Snippet: `<script src="…/widget.js" data-bot data-cdn data-api data-challenge>`. Versioned immutable paths + channel repoint land with static hosting (staging).
+- UI: Shadow-DOM `createWidgetUI` — all 7 states, aria-live answers, labelled controls, Esc minimize, visible focus, reduced-motion. API client validates manifest/status via shared Zod schemas. `online`/`offline` events post honest notices (cached answers may be stale offline; status refreshes on reconnect).
+- Matcher 0.55 / ambiguity 0.08; status recheck every 15 min (`STATUS_TTL_SECONDS`); local answers render contact card when present; Turnstile: test token locally, `window.turnstile` wiring + notice text at staging.

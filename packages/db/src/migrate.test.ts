@@ -1,0 +1,34 @@
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { migrate } from "./migrate.js";
+
+const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "migrations");
+
+describe("migrate runner", () => {
+  it("applies migrations in order, one transaction each, recording progress", async () => {
+    const seen: string[] = [];
+    const db = {
+      query: vi.fn(async (text: string) => {
+        seen.push(String(text).slice(0, 6));
+        return [];
+      }),
+    };
+    const applied = await migrate(db, dir);
+    expect(applied).toEqual(["001_init.sql", "002_onboarding.sql", "003_knowledge.sql", "004_persistence.sql"]);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(4);
+    expect(seen.filter((s) => s === "COMMIT").length).toBe(4);
+  });
+
+  it("rolls back the file that fails and reports its name", async () => {
+    const db = {
+      query: vi.fn(async (text: string) => {
+        if (String(text).includes("CREATE EXTENSION IF NOT EXISTS vector")) {
+          throw new Error("no pgvector here");
+        }
+        return [];
+      }),
+    };
+    await expect(migrate(db, dir)).rejects.toThrow(/003_knowledge\.sql/);
+  });
+});
