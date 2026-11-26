@@ -65,7 +65,7 @@
 | `src/cli.ts` | Real migration run (`pnpm migrate`): connects via `SESSION_POOLER_URL`/`DATABASE_URL`, never auto-runs. |
 | `src/backup.ts` | `backupDb` / `verifyBackup` / `restoreDb` (scratch-only, per-table rollback, prod-target block). |
 | `src/backup-cli.ts` | Real dump run (`pnpm backup [outdir]`): JSON-per-table + manifest + self-verify. |
-| `src/restore-cli.ts` | Scratch-only restore (`RESTORE_TARGET_URL` + `YES-RESTORE` guard, refuses live target). |
+| `src/restore-cli.ts` | Scratch-only restore (`RESTORE_TARGET_URL` + `YES` guard, refuses live target). |
 | `src/pg.ts` | `withTenantTx()` — transactions with `SET LOCAL app.tenant_id` (session pooler only, never transaction mode). |
 | `src/repos.ts` | PG repositories: Tenant/Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox (tenant-bound SQL). |
 | `src/repos.test.ts` / `src/pg.test.ts` | Repo SQL-shape tests + tenant-context/rollback tests (fake client; live run staging-gated). |

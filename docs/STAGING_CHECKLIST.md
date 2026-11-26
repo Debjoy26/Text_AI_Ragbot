@@ -30,7 +30,7 @@
    - Confirm `/health` on the api URL.
 4. **Cloudflare:** DNS for `api/portal/console/cdn` staging subdomains, proxy on, Turnstile widget keys (test keys stay local). Purge rule: single-file purge on manifest/status paths.
 5. **Smoke:** **PASS 27 Nov 2026 against `https://text-ai-ragbot.onrender.com`** — all 14 steps (request → approve → origin → session → ingest → grounded chat with citations → FAQ author/approve/publish → status active → suspend → 403 → restore). `SMOKE_CLIENT_TOKEN=test-client:<uuid>:owner`, provider `test-provider`.
-6. **Restore rehearsal:** restore the dump into an **empty scratch project** (`restoreDb` rules: per-table transactions, `YES-RESTORE`, prod-target block), verify row counts against the backup manifest + RLS spot-checks, point smoke at it read-only. Record date + duration in `ROADMAP_AND_STATUS.md`.
+6. **Restore rehearsal:** **Done 27 Nov 2026** — backup (`18 tables, 10 rows, verify: clean`) → fresh scratch project (Singapore, migrated `001–006`) → `restore ok: 8 tables -> scratch (verify: clean)` (only non-empty tables replay; empties correctly skipped). Live DB untouched; guardrails (live-target refusal, confirm phrase `YES`) verified in practice. Scratch project to be deleted.
 7. **Spend alerts:** Gemini budget alert, Supabase/Render usage alerts at 70/90%. Screenshot or confirm.
 
 ## 3. Go / no-go to production
