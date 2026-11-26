@@ -59,7 +59,7 @@
 | `migrations/003_knowledge.sql` | Documents, chunks (`vector(768)` + HNSW index), ingest_jobs (incl. `superseded`) + RLS. |
 | `migrations/004_persistence.sql` | Conversations, messages, faqs, immutable manifests, usage_monthly, outbox + RLS. |
 | `migrations/005_indexes.sql` | FK-side + audit-trail + pending-outbox indexes. |
-| `migrations/005_indexes.sql` | FK-side + audit-trail + pending-outbox indexes. |
+| `migrations/006_bots_pk.sql` | Renames `bots.id` → `bot_id` to match repositories (names, never ordinals). |
 | `src/index.ts` | `listMigrations`, `loadMigration`, `withTenant` (fail-closed), `assertTenantRow` (cross-tenant guard). |
 | `src/migrate.ts` | `migrate()` — ordered, skip-if-applied, one-transaction-per-file runner with `_migrations` ledger + rollback naming. |
 | `src/cli.ts` | Real migration run (`pnpm migrate`): connects via `SESSION_POOLER_URL`/`DATABASE_URL`, never auto-runs. |

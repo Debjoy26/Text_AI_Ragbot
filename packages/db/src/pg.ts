@@ -22,7 +22,12 @@ export async function withTenant<T>(
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SET LOCAL app.tenant_id = $1", [tenantId]);
+    // SET LOCAL is a utility statement: Postgres rejects $n bind parameters.
+    // Interpolate only after strict UUID validation — anything else fails closed.
+    if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(tenantId)) {
+      throw new Error("tenant_id must be a UUID (fail closed)");
+    }
+    await client.query(`SET LOCAL app.tenant_id = '${tenantId}'`);
     const result = await fn(client as unknown as RowsDb);
     await client.query("COMMIT");
     return result;
