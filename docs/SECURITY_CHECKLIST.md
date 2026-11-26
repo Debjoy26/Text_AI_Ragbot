@@ -1,0 +1,96 @@
+# Security Checklist (living doc — re-run on every release)
+
+**Scope:** everything the owner asked for, each item with status, evidence (`file:line`-style pointers), and residual risk. Checked 26 Nov 2026 against commit `996c5f6` + working tree (P8 + hardening pass). Labels: **Pass / Partial / Open**.
+
+## 1. API keys hidden — Pass
+
+- No live secret in source, docs, tests, or `dist/`. Grep for key/secret/password/token patterns returns only: dev-default placeholders in `.env.example`, `test-*` tokens in tests/docs, and the word "token" in code identifiers.
+- All secrets arrive via environment (`SESSION_POOLER_URL`, `DATABASE_URL`, `GEMINI_API_KEY`, `SESSION_SECRET`, `MANIFEST_SECRET`) and are validated (never logged) at startup in `apps/server/src/env.ts`.
+- Local dev runs entirely on fakes/sinks: fake Gemini provider (`packages/llm`), memory email sink, no-op CDN purge, Turnstile test keys.
+- **Residual:** `.env.example` ships dev-default secrets (`p3-dev-*`) — harmless *iff* staging/prod overrides them. Enforced: `loadEnv` **refuses to boot in production** with dev defaults or secrets < 32 chars (tested in `hardening.test.ts`).
+
+## 2. Environment variables checked — Pass
+
+- Single schema: `apps/server/src/env.ts` (Zod, fail-fast, 768-dim pin). `STORE_BACKEND` allowlist (`memory|pg`); unknown values rejected.
+- Production guard above = "debug mode off" for secrets; `trustProxy` is single-hop (Render/Cloudflare) with a documented direct-exposure warning.
+
+## 3. Admin routes protected — Partial (test gates now, real gates at staging)
+
+- Every provider route (`/p/*`) requires the provider bearer; every wrong/missing credential is 401-tested (`onboarding.test.ts`, `hardening.test.ts`).
+- **Test tokens can never work in production:** `NODE_ENV=production` refuses `test-client:*`, `test-provider`, and test Turnstile challenges outright (`auth.ts`, `session.ts`, tested).
+- **Open (staging gate):** replace the stub with Google-JWT verification (clients) and Cloudflare Access JWT + allowlist (console). The code is structured for it (single `auth.ts` boundary); do not launch without it.
+
+## 4. Authentication proper — Partial (same staging gate)
+
+- Visitors: HMAC session tokens, bot+origin-bound, 15-min TTL, 30 s skew leeway, signature-verified per request (`session.ts`).
+- Clients/provider: stub-allowlisted now; real verification is an explicit pre-launch item in `STAGING_CHECKLIST.md`.
+- No sessions in URLs, no tokens in logs, no credentials in the widget bundle.
+
+## 5. Users access only their own data (superadmin model) — Pass (design decided)
+
+- **Recommendation (adopted): superadmin does NOT get automatic content access.** Provider staff see read-only *metadata* by default; private documents/conversations require an explicit, scoped, time-limited, revocable, audit-logged client grant (`grants` table, migration `002`).
+- Enforcement: app predicates (server-derived `tenant_id`, fail closed) + RLS (`SET LOCAL` on the session pooler). Proven by cross-tenant tests on API, vector search, storage paths, manifest paths, and suspended-tenant replay (`TESTING_STRATEGY.md` suite 1; `rag.test.ts`, `knowledge.test.ts`, `manifest.test.ts`).
+- Gaps to close at staging: PG-as-read-model swap + live-RLS verification (memory is the read model locally by explicit transitional design).
+
+## 6. Form sanitization — Pass
+
+- Every input is Zod-validated server-side (lengths, enums, hostnames, base64/PDF magic, redirect/SSRF chain). React escapes by default; no `dangerouslySetInnerHTML` anywhere (grep-verified; only test-only `innerHTML` in widget tests).
+- Prompt-injection pre-filter + output moderation + PII redaction in logs (`safety.ts`, tested).
+- **SQL injection — swept clean 26 Nov 2026:** every value in every query goes through `$n` parameters (sweep of `apps/server/src` + `packages/db/src` found zero interpolated values). The only interpolated strings are migration file contents (reviewed repo files, never input) and table names from the fixed `BACKUP_TABLES` constant. The one dynamic-identifier path — restore column lists from backup-file keys — is allowlisted to `^[a-z_][a-z0-9_]*$` and rejects `x"); DROP TABLE...` payloads (tested). RLS is a second barrier even if a predicate were ever missed.
+
+## 7. XSS — Pass (with one staging note)
+
+- Widget renders all dynamic text via `textContent`; `innerHTML` is used once for a static template with zero user data (`apps/widget/src/ui.ts`).
+- API sends `nosniff` / `DENY` / `no-referrer` headers. No CSP `<meta>` in the SPAs by decision: a meta tag can't vary per environment and would fight staging headers — CSP lands as **Cloudflare response headers** at staging (recorded in `STAGING_CHECKLIST.md`).
+- **Residual:** add React-component/Playwright XSS tests with the staging pass.
+
+## 8. Rate limiting — Pass
+
+- Visitor API: 60/min/IP (`retry-after`); authenticated + public reads: 120/min/IP (`onRequest` hook); per-tenant + per-IP/session budgets with 429 + alerts (`usage.ts`); ingest body cap 21 MB. All limiters bounded (10k keys) so the limiter itself can't OOM. Tested incl. `429` shape.
+
+## 9. CORS — Pass
+
+- `@fastify/cors` allowlist (`ALLOWED_WEB_ORIGINS`, local Vite ports default); non-browser callers unaffected; disallowed origins get no ACAO echo (tested). Never `*` with credentials.
+
+## 10. Security headers — Pass (API); staging for CDN
+
+- API: `x-content-type-options: nosniff`, `x-frame-options: DENY`, `referrer-policy: no-referrer` on every response (tested). Static-site headers (HSTS/CSP) ride on Cloudflare at staging.
+
+## 11. Debug mode off before production — Pass (enforced)
+
+- No stack traces to clients: all error bodies are fixed `{code, message}` literals (the one fetch path that echoed `err.message` now returns generic `could not fetch URL`).
+- Fastify logger off; dev secrets + test auth refused under `NODE_ENV=production` (tested); `SESSION_POOLER_URL` required in pg mode; `:6543` transaction pooler refused at boot.
+
+## 12. Dependencies updated — Pass (within pinned majors)
+
+- `pnpm update -r` applied (lockfile diff: minor/patch bumps). **Deliberately not taken:** eslint 10, TypeScript 7, vitest 5, zod 4 — all breaking majors needing migration + re-verification; scheduled as its own change, never bundled silently.
+- Lockfile committed; CI/host install with `--frozen-lockfile`.
+
+## 13. Unused packages removed — Pass (verified, none found)
+
+- Every runtime/dev dep is referenced: `pg` (backend/CLI/repos), `@types/pg` (Pool types), `@fastify/cors` (index), `happy-dom` (vitest environments), `esbuild` (`build:bundle`), `vite`/`react` (portal/console builds), `typescript-eslint` (flat configs), `zod` (contracts). No removal needed; re-check on every dep change.
+
+## 14. Exposed files — Pass (with publish discipline)
+
+- `dist/` + `node_modules/` git-ignored; static hosts publish only `apps/*/dist` (portal/console) — and for the widget, **only `dist/widget.js`**, never the directory (tsc emits test files + sourcemaps beside it; they contain no secrets — grep-verified — but must not be uploaded).
+- No `.env` file exists; `.env.example` holds templates only. Server serves no static files; `.git` is never served by Render web services.
+
+## 15. Database secured — Pass (locally verified shapes; live run done for DDL)
+
+- Migrations 001–004 applied to Supabase Mumbai via session pooler (`applied: 001–004`, 26 Nov 2026).
+- RLS on all 18 tables; `SET LOCAL` per transaction via `withTenantTx`; `:6543` refused; pool bounded (max 10, timeouts); graceful drain on shutdown.
+- **Open:** live-RLS verification + restore rehearsal + read-model swap (staging-gated, in `STAGING_CHECKLIST.md`).
+
+## 16. Password hashing — N/A by design (verified)
+
+- The product has **no passwords anywhere**: Google sign-in only (verified email), no password fields, no credential columns in any migration (grep-verified). Nothing to hash; the residual is the documented 2SV-terms requirement (MFA isn't enforceable under Google sign-in — accepted risk, flagged for legal).
+
+## 17. Git history leak scan — Pass
+
+- `git log`: single feature commit (`996c5f6`); leak-pattern scan (`BEGIN PRIVATE KEY`, `AKIA…`, `ghp_…`, `sk-live`, embedded DB URLs with credentials) over the committed tree: **zero matches**. `.env.example` (templates only) is intentionally committed; real secrets never entered the repo.
+- Going forward: never paste secrets in chat/issues; secret scanning stays a CI + per-change duty (see `TESTING_STRATEGY.md` — add the scanner when CI is created at staging).
+
+## 18. Full audit result
+
+- **No mistakes found outstanding in code under our control** for the items above; every Open item is a staging/environment step, not a code defect, and each names its gate (`STAGING_CHECKLIST.md`).
+- Standing rules: never weaken checks to get green; re-run this checklist on every release; append, don't rewrite.

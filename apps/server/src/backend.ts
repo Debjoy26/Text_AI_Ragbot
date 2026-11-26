@@ -45,6 +45,17 @@ export class Backend {
     await this.pg?.pool.end();
   }
 
+  /** Readiness probe target: true when the database path works (or when memory-backed). */
+  async checkDb(): Promise<boolean> {
+    if (!this.pg) return true;
+    try {
+      await this.pg.pool.query("SELECT 1");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async consumeBudget(
     tenantId: string,
     botId: string,

@@ -42,6 +42,29 @@ async function createRequest(app: ReturnType<typeof buildApp>, tenant = TENANT_A
   });
 }
 
+describe("mass assignment", () => {
+  it("ignores unexpected fields instead of applying them", async () => {
+    const app = buildApp();
+    const created = await app.inject({
+      method: "POST",
+      url: "/c/requests",
+      headers: { authorization: clientAuth(TENANT_A) },
+      payload: {
+        ...NULL_REQUEST,
+        profile: { ...NULL_PROFILE },
+        status: "approved",
+        tenantId: "99999999-9999-9999-9999-999999999999",
+        role: "provider",
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().requestId as string;
+    const stored = app.stores.requests.get(id)!;
+    expect(stored.status).toBe("pending");
+    expect(stored.tenantId).toBe(TENANT_A);
+  });
+});
+
 describe("P1 onboarding", () => {
   it("accepts a fully-null profile request (pending until review)", async () => {
     const app = buildApp();

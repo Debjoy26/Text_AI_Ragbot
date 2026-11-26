@@ -3,7 +3,7 @@ import { createConsole } from "./api.js";
 
 export default function App() {
   const [apiBase, setApiBase] = useState("http://localhost:3000");
-  const [token, setToken] = useState("test-provider");
+  const [token, setToken] = useState("");
   const [out, setOut] = useState("");
   const [requestId, setRequestId] = useState("");
   const [botId, setBotId] = useState("");
@@ -23,8 +23,8 @@ export default function App() {
     <div style={{ fontFamily: "system-ui", maxWidth: 860, margin: "0 auto", padding: 16 }}>
       <h1>RAGbot Provider Console</h1>
       <p style={{ color: "#555" }}>
-        Local dev: <code>test-provider</code> token. Staging/prod: behind Cloudflare Access (Google/OTP,
-        MFA, email allowlist) — never exposed publicly.
+      Local dev: paste the <code>test-provider</code> token. Staging/prod: behind Cloudflare Access (Google/OTP,
+      MFA, email allowlist) — never exposed publicly. No token is stored anywhere except this tab's memory.
       </p>
       <label>
         API base <input value={apiBase} onChange={(e) => setApiBase(e.target.value)} size={32} />

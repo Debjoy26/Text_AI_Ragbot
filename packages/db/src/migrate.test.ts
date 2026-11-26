@@ -15,9 +15,37 @@ describe("migrate runner", () => {
       }),
     };
     const applied = await migrate(db, dir);
-    expect(applied).toEqual(["001_init.sql", "002_onboarding.sql", "003_knowledge.sql", "004_persistence.sql"]);
-    expect(seen.filter((s) => s === "BEGIN").length).toBe(4);
-    expect(seen.filter((s) => s === "COMMIT").length).toBe(4);
+    expect(applied).toEqual([
+      "001_init.sql",
+      "002_onboarding.sql",
+      "003_knowledge.sql",
+      "004_persistence.sql",
+      "005_indexes.sql",
+    ]);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(5);
+    expect(seen.filter((s) => s === "COMMIT").length).toBe(5);
+  });
+
+  it("skips already-applied files so re-runs are no-ops", async () => {
+    const seen: string[] = [];
+    const db = {
+      query: vi.fn(async (text: string) => {
+        if (String(text).startsWith("SELECT filename")) {
+          return { rows: [{ filename: "001_init.sql" }, { filename: "002_onboarding.sql" }] };
+        }
+        seen.push(String(text).slice(0, 6));
+        return [];
+      }),
+    };
+    const applied = await migrate(db, dir);
+    expect(applied).toEqual(["003_knowledge.sql", "004_persistence.sql", "005_indexes.sql"]);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(3);
+  });
+
+  it("refuses path-traversal filenames", async () => {
+    const db = { query: vi.fn(async () => []) };
+    await expect(migrate(db, dir, ["../evil.sql"] as string[])).rejects.toThrow(/unsafe/);
+    await expect(migrate(db, dir, ["sub/dir.sql"] as string[])).rejects.toThrow(/unsafe/);
   });
 
   it("rolls back the file that fails and reports its name", async () => {

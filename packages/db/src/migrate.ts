@@ -20,8 +20,23 @@ export async function migrate(
   await db.query(
     "CREATE TABLE IF NOT EXISTS _migrations (filename TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())",
   );
+  // Never re-apply: a re-run must be a no-op so a wrong invocation can't
+  // double-apply (every migration file itself is also IF NOT EXISTS-safe).
+  const done = new Set<string>();
+  try {
+    const res = (await db.query("SELECT filename FROM _migrations")) as { rows?: { filename?: unknown }[] };
+    for (const row of res?.rows ?? []) {
+      if (typeof row?.filename === "string") done.add(row.filename);
+    }
+  } catch {
+    // Fresh database without read access yet — proceed; files record themselves.
+  }
   const applied: string[] = [];
   for (const file of files) {
+    if (file.includes("/") || file.includes("\\") || file.includes("..") || !file.endsWith(".sql")) {
+      throw new Error(`refusing unsafe migration filename: ${file}`);
+    }
+    if (done.has(file)) continue;
     await db.query("BEGIN");
     try {
       const sql = readFileSync(join(migrationsDir, file), "utf8");

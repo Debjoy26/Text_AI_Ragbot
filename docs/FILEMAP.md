@@ -7,8 +7,11 @@
 | File | Use |
 |---|---|
 | `render.yaml` | Render Blueprint: api web + worker + portal + console static (Singapore); secrets via dashboard only. |
+| `scripts/secret-scan.mjs` | Local secret scan (`pnpm secret-scan`): high-confidence patterns + documented fixture allowlist; negative-control tested. |
+| `.github/workflows/secret-scan.yml` | CI: local scan + gitleaks on every push/PR. |
+| `scripts/stamp-widget.mjs` | Stamps `dist/widget-<semver>.js` + `dist/channel.json` after the esbuild bundle (rollback = repoint channel). |
 | `scripts/smoke.mjs` | Staging smoke test (`pnpm smoke`): request → approve → ingest → chat → FAQ → suspend-check → restore. |
-| `package.json` | Private monorepo root. Workspace scripts: `install / build / test / migrate / start / lint / typecheck` (+ `smoke`). Node `>=20 <27`. |
+| `package.json` | Private monorepo root. Workspace scripts: `install / build / test / migrate / start / lint / typecheck` (+ `smoke`, `secret-scan`, `backup`). Node `>=20 <27`. |
 | `pnpm-workspace.yaml` | Declares workspaces (`apps/*`, `packages/*`); identical dependency tree everywhere. |
 | `pnpm-lock.yaml` | Committed lockfile; CI/host install with `--frozen-lockfile`. |
 | `tsconfig.base.json` | Shared `strict` TS config (ES2022, `NodeNext`, UTC-safe). All packages extend it. |
@@ -32,9 +35,11 @@
 | `WIDGET_SPEC.md` | Snippet, isolation, states, manifest/matcher, expiry + tombstone, §7 implementation notes. |
 | `TECHNOLOGY_AND_DEPLOYMENT_DECISION.md` | A–D comparison, verifications, INR cost breakdown + totals. |
 | `DEPLOYMENT_AND_OPERATIONS.md` | Envs, hostnames, CI/CD, backups, one-page runbook, operator burden. |
-| `TESTING_STRATEGY.md` | Test pyramid, mandatory suites (cross-tenant, null-profile, revocation, load). |
-| `ROADMAP_AND_STATUS.md` | Plan/status of record: P0–P5 phases, model-retirement item, deferred list. |
-| `DECISIONS_AND_OPEN_QUESTIONS.md` | Append-only log: accepted/corrected decisions, P4 review, open items, P5 pins. |
+| `TESTING_STRATEGY.md` | Test pyramid, mandatory suites (cross-tenant, null-profile, revocation, load), P7 suites. |
+| `ROADMAP_AND_STATUS.md` | Plan/status of record: P0–P8 phases, model-retirement item, deferred list. |
+| `DECISIONS_AND_OPEN_QUESTIONS.md` | Append-only log: accepted/corrected decisions, P4 review, P5 pins, P7 hardening, P8 readiness. |
+| `STAGING_CHECKLIST.md` | Owner-run staging launch steps (accounts, migrate, deploy, DNS, smoke). |
+| `SECURITY_CHECKLIST.md` | Per-item security audit: status, evidence, residuals. Re-run every release. |
 | `FILEMAP.md` | This file. |
 
 ## `packages/shared` — single source of contracts (`@ragbot/shared`)
@@ -53,14 +58,18 @@
 | `migrations/002_onboarding.sql` | Accounts, users, service_requests, subscriptions, bot_origins, grants + RLS. |
 | `migrations/003_knowledge.sql` | Documents, chunks (`vector(768)` + HNSW index), ingest_jobs (incl. `superseded`) + RLS. |
 | `migrations/004_persistence.sql` | Conversations, messages, faqs, immutable manifests, usage_monthly, outbox + RLS. |
+| `migrations/005_indexes.sql` | FK-side + audit-trail + pending-outbox indexes. |
+| `migrations/005_indexes.sql` | FK-side + audit-trail + pending-outbox indexes. |
 | `src/index.ts` | `listMigrations`, `loadMigration`, `withTenant` (fail-closed), `assertTenantRow` (cross-tenant guard). |
-| `src/migrate.ts` | `migrate()` — ordered, one-transaction-per-file runner with `_migrations` ledger + rollback naming. |
+| `src/migrate.ts` | `migrate()` — ordered, skip-if-applied, one-transaction-per-file runner with `_migrations` ledger + rollback naming. |
 | `src/cli.ts` | Real migration run (`pnpm migrate`): connects via `SESSION_POOLER_URL`/`DATABASE_URL`, never auto-runs. |
+| `src/backup.ts` | `backupDb` / `verifyBackup` / `restoreDb` (scratch-only, per-table rollback, prod-target block). |
+| `src/backup-cli.ts` | Real dump run (`pnpm backup [outdir]`): JSON-per-table + manifest + self-verify. |
 | `src/pg.ts` | `withTenantTx()` — transactions with `SET LOCAL app.tenant_id` (session pooler only, never transaction mode). |
 | `src/repos.ts` | PG repositories: Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox (tenant-bound SQL). |
 | `src/repos.test.ts` / `src/pg.test.ts` | Repo SQL-shape tests + tenant-context/rollback tests (fake client; live run staging-gated). |
-| `src/*.test.ts` | Tenant guards, migration order, runner commit/rollback behavior (fake client). |
-| `package.json` / `tsconfig.json` / `eslint.config.mjs` | As above, plus `pg` driver dep and the `migrate` script. |
+| `src/*.test.ts` | Tenant guards, migration order + skip-if-applied, runner commit/rollback, backup round-trip + refusals, no-destructive-SQL guardrail (fake client). |
+| `package.json` / `tsconfig.json` / `eslint.config.mjs` | As above, plus `pg` driver dep and the `migrate` + `backup` scripts. |
 
 ## `packages/llm` — provider-neutral AI boundary (`@ragbot/llm`)
 
@@ -91,13 +100,15 @@
 | `src/manifest.ts` | FAQ author/approve/publish, HMAC-signed manifests + status tokens, tombstone + purge recording, public manifest/status endpoints. |
 | `src/session.ts` | HMAC session tokens, per-IP `RateLimiter` (10k-key cap), Turnstile stub, exact `originMatches`, 30 s skew leeway. |
 | `src/idempotency.ts` | Bounded LRU idempotency cache (1k keys / 10 min) for retry-safe chat. |
+| `src/resilience.ts` | Circuit breaker (failures/cooldown/half-open) for provider calls. |
+| `src/logger.ts` | JSON-line `log()` (ts/level/msg/fields). |
 | `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status; memory read model until staging verifies PG reads. |
 | `src/backend.test.ts` | Memory no-op paths + pg write-through query assertions (fake pool). |
 | `src/jobs.ts` | Scheduled `runExpiry` (expire + tombstone + notices, deduped) + `startJobs` interval driver. |
 | `src/jobs.test.ts` | Expiry, notice windows, no-dupe, tombstone purge recording. |
 | `src/usage.ts` | `UsageLedger`: monthly per-tenant budgets, atomic check-then-consume, 50/80/100 alerts. |
 | `src/safety.ts` | `preModerate`, `redactPii`, `NO_ANSWER_MESSAGE`. |
-| `src/*.test.ts` (11 files) | P0 health/chat gates; P1 onboarding; P2 rag + knowledge routes; P3 manifest + session; P4 enforcement + golden eval + 100-tenant scale; P7 hardening; P8 jobs. |
+| `src/*.test.ts` (13 files) | P0 health/chat/ready gates; P1 onboarding + mass assignment; P2 rag + knowledge routes; P3 manifest + session; P4 enforcement + golden eval + 100-tenant scale; P7 hardening; P8 jobs; P11 breaker/fetch-retry/mass-assignment. |
 
 ## `apps/widget` — embeddable snippet (`@ragbot/widget`)
 

@@ -22,4 +22,11 @@ describe("server P0", () => {
     });
     expect([400, 401]).toContain(res.statusCode);
   });
+
+  it("reports readiness (memory backend is always ready)", async () => {
+    const app = buildApp();
+    const res = await app.inject({ method: "GET", url: "/ready" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ ready: true, backend: "memory" });
+  });
 });

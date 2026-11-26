@@ -85,6 +85,41 @@ describe("SSRF guards", () => {
   });
 });
 
+describe("fetch resilience (timeout + backoff)", () => {
+  it("retries transient failures with exponential backoff, then succeeds", async () => {
+    const sleeps: number[] = [];
+    let calls = 0;
+    const flaky = (async () => {
+      calls++;
+      if (calls < 3) throw new Error("socket hang up");
+      return new Response("recovered", { status: 200 });
+    }) as typeof fetch;
+    const out = await fetchTextWithGuards("https://example.com/x", {
+      fetchImpl: flaky,
+      retries: 3,
+      baseDelayMs: 10,
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+    expect(out.text).toBe("recovered");
+    expect(calls).toBe(3);
+    expect(sleeps).toEqual([10, 20]);
+  });
+
+  it("aborts hung requests instead of waiting forever", async () => {
+    const hanging = ((_url: string, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+      })) as unknown as typeof fetch;
+    await expect(
+      fetchTextWithGuards("https://example.com/x", {
+        fetchImpl: hanging,
+        timeoutMs: 20,
+        retries: 0,
+      }),
+    ).rejects.toThrow();
+  });
+});
+
 describe("atomic activation + tenant isolation", () => {
   it("failed ingest never replaces the active set", async () => {
     const store = new KnowledgeStore();

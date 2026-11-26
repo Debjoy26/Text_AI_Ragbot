@@ -1,5 +1,6 @@
 import type { EmailSender } from "@ragbot/email";
 import { audit, type RequestContext } from "./tenant.js";
+import { log } from "./logger.js";
 import type { Backend } from "./backend.js";
 import type { ManifestService } from "./manifest.js";
 import type { Stores } from "./store.js";
@@ -83,7 +84,7 @@ function clientEmail(stores: Stores, tenantId: string): string {
 /** Interval driver. Returns stop(). Unhooked timers stay unref'd so tests exit. */
 export function startJobs(deps: JobDeps, intervalMs = 60_000): () => void {
   const timer = setInterval(() => {
-    void runExpiry(deps).catch((err) => console.error("job failed", err));
+    void runExpiry(deps).catch((err) => log("error", "scheduled job failed", { error: String(err) }));
   }, intervalMs);
   if (typeof timer.unref === "function") timer.unref();
   return () => clearInterval(timer);

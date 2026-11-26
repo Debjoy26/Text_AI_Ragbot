@@ -25,7 +25,7 @@ Multi-tenant embeddable AI widget (script snippet, not extension/CMS-bound). Sta
 ## 4. Files
 
 - Contracts live in `packages/shared` (Zod) — don't duplicate by hand. Migrations: plain SQL in `packages/db`, one runner, applied identically everywhere, never dashboard DDL.
-- Docs: `docs/` (14 files, incl. `FILEMAP.md` + `STAGING_CHECKLIST.md`). Status/plan of record: `docs/ROADMAP_AND_STATUS.md`. Decision log: `docs/DECISIONS_AND_OPEN_QUESTIONS.md` (append, don't rewrite history).
+- Docs: `docs/` (16 files, incl. `FILEMAP.md` + `STAGING_CHECKLIST.md` + `SECURITY_CHECKLIST.md` + `COVERAGE_MATRIX.md`). Status/plan of record: `docs/ROADMAP_AND_STATUS.md`. Decision log: `docs/DECISIONS_AND_OPEN_QUESTIONS.md` (append, don't rewrite history).
 - Commit style: conventional commits; PR = tests + checklist §21.
 
 ## 5. Priority order (§1)

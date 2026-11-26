@@ -18,6 +18,11 @@ GitHub Actions: lint + `tsc --noEmit` + Vitest + Playwright + secret scan + depe
 
 Supabase daily backups 7d (Pro) + pre-launch **restore rehearsal**; PITR $100/mo added by ~100 tenants; bucket versioning; uptime checks on API + manifest/status; spend alerts on Gemini + Supabase + Render + Brevo; secrets in managers; MFA everywhere.
 
+**Operator-owned dumps (works on Free too):** `SESSION_POOLER_URL=<owner-conn> pnpm --filter @ragbot/db backup [outdir]` writes one JSON file per table + `manifest.json` (timestamp, migrations, row counts) and self-verifies. Run before every migration and weekly on staging; copy the folder off-machine.
+- **Verify (no DB needed):** the CLI prints `verify: clean` or lists mismatches; never restore an unverified folder.
+- **Restore rehearsal:** restore only into an **empty scratch project** (never the live one), then run `pnpm smoke` against it and compare row counts with the manifest.
+- **Why a wrong query can't wipe us:** migrations are one-transaction-per-file, skip-if-applied, and re-runnable as no-ops; app code contains **zero** `DELETE`/`TRUNCATE`/`DROP TABLE` (enforced by `guardrails.test.ts`, which fails the build on any occurrence — DDL lives only in `packages/db/migrations`); restores are per-table transactions with rollback + `ON CONFLICT DO NOTHING` and refuse to run without `YES-RESTORE` (plus a production-target block).
+
 ## 4b. Runtime guards (P7, implemented)
 
 - Pool: `SESSION_POOLER_URL` required in pg mode; boot refuses `:6543` transaction pooler; `max 10`, 30 s idle / 10 s connect timeouts; SIGTERM/SIGINT drain pool + server before exit.
@@ -33,6 +38,18 @@ Supabase daily backups 7d (Pro) + pre-launch **restore rehearsal**; PITR $100/mo
 - **Email DNS:** add SPF/DKIM/DMARC at registrar/Cloudflare → verify in Brevo → send test → check deliverability.
 - **Abuse report:** triage (who) → throttle/kill-switch if harmful → preserve logs → notify client → suspend if unremedied → record audit.
 
-## 6. Operator burden (monthly)
+## 6. Rollout & rollback (P10: users never feel a bad release)
+
+**Widget (CDN, zero visitor action):** every build stamps immutable `dist/widget-<semver>.js` + `channel.json`; the snippet loads the movable channel file (`/v1/widget.js`). Roll forward = publish new immutable file, repoint channel, purge single file, watch `channel.json` + error rate. **Roll back = repoint the channel at the previous immutable file + purge** (seconds, no snippet changes, no deploys). Never overwrite an immutable file; never point the channel at an un-smoke-tested bundle (`pnpm smoke` against the versioned file first).
+
+**API + worker (Render):** deploys keep the previous build one click away — **roll back = dashboard Rollback** to the last green deploy, then verify `/health` + `x-ragbot-version` header matches fleet-wide (mixed versions during rollout are visible in that header). Secrets stay untouched across rollbacks (rotation is a separate, deliberate act). Graceful shutdown drains pool + server so in-flight chats finish.
+
+**Portal / console (static):** every deploy is kept — **roll back = dashboard Rollback** to the previous static deploy; no data migration involved.
+
+**Database (the dangerous one):** schema rolls *forward only* — there are no down-migrations by design. Rollback = **restore the pre-change operator dump** (`pnpm backup` output) into the project, then `verify: clean` + `pnpm smoke`. Always `pnpm backup` immediately before `pnpm migrate`; the runner itself is re-runnable and skip-if-applied.
+
+**Release rule:** staging `SMOKE PASS` → promote the exact same artifacts (same widget version file, same Render build) → watch `/health`, `x-ragbot-version`, error rate, and budget alerts for 24 h before calling it done.
+
+## 7. Operator burden (monthly)
 
 Dependency PRs · spend review (all usage-billed) · access-list review (Access + members + grants) · backup/restore drill (pre-launch, then quarterly) · log/expiry-queue review · domain/cert check. Managed services still leave you owning: app security, secrets/rotation, spend caps, incident response, restores, updates.

@@ -1,4 +1,5 @@
 import { loadEnv } from "./env.js";
+import { log } from "./logger.js";
 
 /**
  * Background worker entry (second process of the same image).
@@ -6,19 +7,19 @@ import { loadEnv } from "./env.js";
  * locally it boots, validates env, and idles so the host topology is identical.
  */
 const env = loadEnv();
-console.log(`ragbot-worker up (backend=${env.STORE_BACKEND}, model=${env.GEMINI_MODEL})`);
+log("info", "ragbot-worker up", { backend: env.STORE_BACKEND, model: env.GEMINI_MODEL });
 
 let stopped = false;
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.on(sig, () => {
     if (stopped) return;
     stopped = true;
-    console.log(`ragbot-worker shutting down on ${sig}`);
+    log("info", "ragbot-worker shutting down", { signal: sig });
     process.exit(0);
   });
 }
 
 // Keep the process alive; job schedulers replace this heartbeat at staging.
 setInterval(() => {
-  if (!stopped) console.log(`ragbot-worker heartbeat ${new Date().toISOString()}`);
+  if (!stopped) log("info", "ragbot-worker heartbeat");
 }, 60_000).unref();

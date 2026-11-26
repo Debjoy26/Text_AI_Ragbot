@@ -115,7 +115,15 @@ export interface FetchDeps {
   /** Resolve hostname -> IPs (injectable for tests; defaults to real DNS). */
   lookupIps?: (hostname: string) => Promise<string[]>;
   maxBytes?: number;
+  /** Per-attempt network timeout (AbortSignal). No fetch may hang forever. */
+  timeoutMs?: number;
+  /** Transient-failure retries with exponential backoff (base * 2^attempt). */
+  retries?: number;
+  baseDelayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
+
+const sleepDefault = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function fetchTextWithGuards(
   rawUrl: string,
@@ -123,6 +131,10 @@ export async function fetchTextWithGuards(
 ): Promise<{ text: string; contentType: string | null }> {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const maxBytes = deps.maxBytes ?? MAX_FETCH_BYTES;
+  const timeoutMs = deps.timeoutMs ?? 15_000;
+  const retries = deps.retries ?? 2;
+  const baseDelayMs = deps.baseDelayMs ?? 200;
+  const sleep = deps.sleep ?? sleepDefault;
   let current = assertSafeUrl(rawUrl);
   let redirects = 0;
   for (;;) {
@@ -134,7 +146,23 @@ export async function fetchTextWithGuards(
         }
       }
     }
-    const res = await fetchImpl(current.toString(), { redirect: "manual" });
+    let res: Response | null = null;
+    let attemptError: unknown = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      try {
+        res = await fetchImpl(current.toString(), { redirect: "manual", signal: ctrl.signal });
+        attemptError = null;
+        break;
+      } catch (err) {
+        attemptError = err;
+        if (attempt < retries) await sleep(baseDelayMs * 2 ** attempt);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (!res) throw attemptError instanceof Error ? attemptError : new Error("fetch failed");
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
       if (++redirects > MAX_REDIRECTS) throw new Error("too many redirects");
       current = assertSafeUrl(new URL(res.headers.get("location") as string, current).toString());

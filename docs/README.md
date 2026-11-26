@@ -60,6 +60,8 @@ Known parity gaps tested in staging: CDN cache/purge, WAF + Access, cross-domain
 - [TESTING_STRATEGY.md](TESTING_STRATEGY.md) — pyramids, cross-tenant, eval, P7 suites
 - [ROADMAP_AND_STATUS.md](ROADMAP_AND_STATUS.md) — phases P0–P7, model-retirement item
 - [DECISIONS_AND_OPEN_QUESTIONS.md](DECISIONS_AND_OPEN_QUESTIONS.md) — log (P4 review, P5 pins, P7 hardening)
+- [SECURITY_CHECKLIST.md](SECURITY_CHECKLIST.md) — per-item audit (status + evidence + residuals)
+- [COVERAGE_MATRIX.md](COVERAGE_MATRIX.md) — all ~70 practices: Done/Partial/Open/N-A with evidence
 - [STAGING_CHECKLIST.md](STAGING_CHECKLIST.md) — owner-run staging launch steps
 - [FILEMAP.md](FILEMAP.md) — every file's purpose (living doc)
 

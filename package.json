@@ -12,8 +12,10 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "migrate": "pnpm --filter @ragbot/db migrate",
+    "backup": "pnpm --filter @ragbot/db backup",
     "start": "pnpm --filter @ragbot/server start",
     "smoke": "node scripts/smoke.mjs",
+    "secret-scan": "node scripts/secret-scan.mjs",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck"
   }

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./index.js";
-import { issueSessionToken, originMatches } from "./session.js";
+import { issueSessionToken, originMatches, verifyChallengeStub, verifySessionToken } from "./session.js";
 import { IdempotencyCache } from "./idempotency.js";
-import { verifySessionToken } from "./session.js";
+import { loadEnv } from "./env.js";
+import { clientContextFromHeader, providerContextFromHeader } from "./auth.js";
 
 const TENANT_A = "11111111-1111-1111-1111-111111111111";
 const clientAuth = (t: string, r = "owner") => `Bearer test-client:${t}:${r}`;
@@ -163,6 +164,7 @@ describe("proxy, CORS, headers", () => {
       headers: { origin: "https://evil.example" },
     });
     expect(evil.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(ok.headers["x-ragbot-version"]).toBeTruthy();
   });
 });
 
@@ -175,8 +177,23 @@ describe("session clock skew", () => {
   });
 });
 
-describe("pooler guard", () => {
-  it("refuses the transaction-mode pooler", async () => {
+describe("production guards (debug mode off)", () => {
+  const OLD = process.env.NODE_ENV;
+  it("refuses dev secrets, test tokens, and test challenges in production", () => {
+    process.env.NODE_ENV = "production";
+    try {
+      expect(() => loadEnv({ NODE_ENV: "production" })).toThrow(/production/);
+      expect(() =>
+        clientContextFromHeader("Bearer test-client:11111111-1111-1111-1111-111111111111:owner"),
+      ).toThrow(/production/);
+      expect(() => providerContextFromHeader("Bearer test-provider")).toThrow(/production/);
+      expect(verifyChallengeStub("test-turnstile-pass")).toBe(false);
+    } finally {
+      if (OLD === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = OLD;
+    }
+  });
+  it("refuses the transaction-mode pooler", () => {
     process.env.STORE_BACKEND = "pg";
     process.env.SESSION_POOLER_URL = "postgres://u:p@host:6543/db";
     try {
@@ -185,6 +202,18 @@ describe("pooler guard", () => {
       delete process.env.STORE_BACKEND;
       delete process.env.SESSION_POOLER_URL;
     }
+  });
+});
+
+describe("authenticated-route rate limiting", () => {
+  it("429s past 120/min per IP on non-visitor routes", async () => {
+    const app = buildApp();
+    let last = 0;
+    for (let i = 0; i < 121; i++) {
+      const res = await app.inject({ method: "GET", url: "/m/nope/status" });
+      last = res.statusCode;
+    }
+    expect(last).toBe(429);
   });
 });
 

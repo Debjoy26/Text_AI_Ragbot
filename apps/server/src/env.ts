@@ -28,5 +28,16 @@ export function loadEnv(raw: Record<string, string | undefined> = process.env): 
   if (parsed.data.EMBEDDING_DIMENSIONS !== 768) {
     throw new Error("EMBEDDING_DIMENSIONS must be 768 (Gate 1 pin)");
   }
+  // Debug-mode guard: dev-default secrets must never reach production.
+  if (raw.NODE_ENV === "production") {
+    for (const [name, value] of [
+      ["SESSION_SECRET", parsed.data.SESSION_SECRET],
+      ["MANIFEST_SECRET", parsed.data.MANIFEST_SECRET],
+    ] as const) {
+      if (value.length < 32 || value.startsWith("p3-dev-")) {
+        throw new Error(`${name} must be a strong secret in production (refusing dev default)`);
+      }
+    }
+  }
   return parsed.data;
 }

@@ -58,6 +58,15 @@ export function verifySessionToken(
   return claims;
 }
 
+/** Turnstile stub: test keys only. In production test tokens are refused outright —
+ * real Turnstile verification is a staging gate, and the server must never
+ * accept a test challenge in prod. */
+export function verifyChallengeStub(token: string | undefined): boolean {
+  if (process.env.NODE_ENV === "production") return false;
+  if (!token) return false;
+  return token === "test-turnstile-pass";
+}
+
 /** Normalize an origin/hostname for exact comparison (substring matching is spoofable). */
 export function originHost(value: string): string | null {
   try {
@@ -74,12 +83,6 @@ export function originMatches(requestOrigin: string | undefined, boundOrigin: st
   const a = originHost(requestOrigin);
   const b = originHost(boundOrigin);
   return a !== null && b !== null && a === b;
-}
-
-/** Turnstile stub: accepts test tokens only. Real verification lands with staging. */
-export function verifyChallengeStub(token: string | undefined): boolean {
-  if (!token) return false;
-  return token === "test-turnstile-pass";
 }
 
 export class RateLimiter {

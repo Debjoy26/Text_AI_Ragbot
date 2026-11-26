@@ -18,6 +18,7 @@ import {
   verifySessionToken,
 } from "./session.js";
 import { IdempotencyCache } from "./idempotency.js";
+import { Breaker } from "./resilience.js";
 import { UsageLedger } from "./usage.js";
 import { Backend, type PgContext } from "./backend.js";
 import { citationsValid, estimateTokens, searchActive } from "./rag.js";
@@ -63,6 +64,8 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     reply.header("x-content-type-options", "nosniff");
     reply.header("x-frame-options", "DENY");
     reply.header("referrer-policy", "no-referrer");
+    // Deploy visibility: clients can detect mixed-version fleets during rollout/rollback.
+    reply.header("x-ragbot-version", process.env.npm_package_version ?? "0.0.0-dev");
     return payload;
   });
   const mailer = deps.mailer instanceof MemoryEmailSink ? deps.mailer : new MemoryEmailSink();
@@ -88,10 +91,30 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   app.decorate("usage", usage);
   app.decorate("backend", backend);
   const rateLimit = new RateLimiter(60, 60_000);
+  const apiLimiter = new RateLimiter(120, 60_000);
+  // Authenticated + public read paths share a looser per-IP budget (/v/* has its own stricter one).
+  app.addHook("onRequest", async (req, reply) => {
+    if (req.url === "/health" || req.url.startsWith("/v/")) return;
+    const limited = apiLimiter.allow(`api:${req.ip}`);
+    if (!limited.ok) {
+      reply.header("retry-after", Math.ceil(limited.retryAfterMs / 1000));
+      return reply.status(429).send({ code: "rate_limited", message: "slow down" });
+    }
+  });
   // Retry-safe chat: same idempotency key replays the stored response (no double budget).
   const chatIdem = new IdempotencyCache<{ reply: string; citations: string[] }>();
+  // Provider calls go through a breaker so an outage degrades to no-answer
+  // instead of cascading into latency and budget burn.
+  const llmBreaker = new Breaker(3, 30_000);
 
   app.get("/health", async () => ({ ok: true, model: env.GEMINI_MODEL }));
+
+  // Liveness vs readiness: /health is always cheap; /ready also proves the
+  // database path in pg mode (load balancers should gate traffic on this).
+  app.get("/ready", async (_req, reply) => {
+    if (await backend.checkDb()) return { ready: true, backend: backend.kind };
+    return reply.status(503).send({ ready: false, backend: backend.kind });
+  });
 
   // Visitor session: binds a short-lived token to bot + origin. Origin must be
   // registered for the bot (the bot is not served until >=1 origin exists).
@@ -178,23 +201,30 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     // Ground in approved knowledge (fake generator stands in for Gemini here).
     // Invariant: history handed to any model must end with the user turn.
     assertHistoryEndsWithUser([{ role: "user", content: message }]);
-    const [queryEmbedding] = await llm.embed({ texts: [message] });
-    const hits = searchActive(app.knowledge, {
-      tenantId,
-      botId: claims.botId,
-      queryEmbedding,
-      topK: 3,
-    });
     let text: string;
     let citations: string[];
-    if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
+    try {
+      const [queryEmbedding] = await llmBreaker.run(() => llm.embed({ texts: [message] }));
+      const hits = searchActive(app.knowledge, {
+        tenantId,
+        botId: claims.botId,
+        queryEmbedding,
+        topK: 3,
+      });
+      if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
+        text = NO_ANSWER_MESSAGE;
+        citations = [];
+      } else {
+        citations = [...new Set(hits.map((h) => h.jobId))];
+        const [grounded] = await llmBreaker.run(() => llm.embed({ texts: [hits.map((h) => h.text).join("\n")] }));
+        void grounded;
+        text = `Based on approved knowledge:\n${hits.map((h) => `- ${h.text}`).join("\n")}`;
+      }
+    } catch {
+      // Provider outage or open circuit: safe no-answer, never a hallucination.
+      audit(ctx, "llm.unavailable", "conversation", tenantId);
       text = NO_ANSWER_MESSAGE;
       citations = [];
-    } else {
-      citations = [...new Set(hits.map((h) => h.jobId))];
-      const [grounded] = await llm.embed({ texts: [hits.map((h) => h.text).join("\n")] });
-      void grounded;
-      text = `Based on approved knowledge:\n${hits.map((h) => `- ${h.text}`).join("\n")}`;
     }
     const outBlocked = preModerate(text);
     if (outBlocked.blocked) {

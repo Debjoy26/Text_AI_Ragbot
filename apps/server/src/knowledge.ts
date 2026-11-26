@@ -67,10 +67,10 @@ export function registerKnowledge(
             fetchImpl: deps.fetchImpl,
           });
           text = fetched.text;
-        } catch (err) {
+        } catch {
           return reply.status(400).send({
             code: "fetch_blocked",
-            message: err instanceof Error ? err.message : "fetch blocked",
+            message: "could not fetch URL",
           });
         }
       } else {

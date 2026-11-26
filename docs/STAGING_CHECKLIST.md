@@ -21,8 +21,8 @@
 
 ## 2. Order of operations
 
-1. **Supabase:** new project in Mumbai (`ap-south-1`), enable pgvector, note pooler session URL. Free tier is fine for staging; Pro only if you want backups there too.
-2. **Migrate staging:** **Done 26 Nov 2026** — `001–004` applied to Supabase Mumbai (`ap-south-1`, session pooler `:5432`); output `applied: 001_init.sql, 002_onboarding.sql, 003_knowledge.sql, 004_persistence.sql`. (Lesson: URL-encode DB passwords containing `#`/`@`.)
+1. **Supabase:** new project in Mumbai (`ap-south-1`), enable pgvector, note pooler session URL. Free tier is fine for staging; Pro only if you want backups there too. **Before every hosted change, dump first:** `SESSION_POOLER_URL=<pooler> pnpm --filter @ragbot/db backup` (prints row counts + `verify: clean`; copy the folder off-machine).
+2. **Migrate staging:** **Done 26 Nov 2026** — `001–004` applied to Supabase Mumbai (`ap-south-1`, session pooler `:5432`); output `applied: 001_init.sql, 002_onboarding.sql, 003_knowledge.sql, 004_persistence.sql`. (Lesson: URL-encode DB passwords containing `#`/`@`.) **`005_indexes.sql` applied 27 Nov 2026** — output `applied: 005_indexes.sql` (skip-if-applied left 001–004 untouched).
 3. **Render (manual — Blueprint compute is paid, so staging skips it):**
    - **Static sites (free, ×2):** portal → build `pnpm install --frozen-lockfile && pnpm --filter @ragbot/portal build`, publish `apps/portal/dist`; console likewise (`@ragbot/console`, `apps/console/dist`).
    - **Web service `ragbot-api` (Free; sleeps after 15 min idle — open the URL and wait ~1 min to wake before testing):** build `pnpm install --frozen-lockfile && pnpm -r build`, start `pnpm --filter @ragbot/server start`. Env: `NODE_VERSION=24`, `STORE_BACKEND=pg`, `SESSION_POOLER_URL`, `GEMINI_API_KEY`, `SESSION_SECRET`, `MANIFEST_SECRET`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_MODEL=gemini-embedding-2`, `API_PUBLIC_BASE_URL` (the api URL itself).
@@ -30,7 +30,7 @@
    - Confirm `/health` on the api URL.
 4. **Cloudflare:** DNS for `api/portal/console/cdn` staging subdomains, proxy on, Turnstile widget keys (test keys stay local). Purge rule: single-file purge on manifest/status paths.
 5. **Smoke:** `SMOKE_BASE_URL=<api> SMOKE_CLIENT_TOKEN=test-client:<uuid>:owner SMOKE_PROVIDER_TOKEN=test-provider SMOKE_ORIGIN=<staging-test-host> pnpm smoke` → expect `SMOKE PASS`. Paste the last 5 lines.
-6. **Restore rehearsal:** snapshot the staging DB, restore to a scratch project, re-run smoke read-only steps. Record date + duration in `ROADMAP_AND_STATUS.md`.
+6. **Restore rehearsal:** restore the dump into an **empty scratch project** (`restoreDb` rules: per-table transactions, `YES-RESTORE`, prod-target block), verify row counts against the backup manifest + RLS spot-checks, point smoke at it read-only. Record date + duration in `ROADMAP_AND_STATUS.md`.
 7. **Spend alerts:** Gemini budget alert, Supabase/Render usage alerts at 70/90%. Screenshot or confirm.
 
 ## 3. Go / no-go to production
