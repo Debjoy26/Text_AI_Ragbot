@@ -25,7 +25,17 @@ function Card({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const [apiBase, setApiBase] = useState("http://localhost:3000");
+  const [apiBase, setApiBase] = useState(() => {
+    try {
+      return localStorage.getItem("ragbot.consoleApiBase") ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000";
+    } catch {
+      return import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000";
+    }
+  });
+  function saveApiBase(v: string) {
+    setApiBase(v);
+    try { localStorage.setItem("ragbot.consoleApiBase", v); } catch { /* ignore */ }
+  }
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
   const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? ""; } catch { return ""; } });
   const [tab, setTab] = useState<"queue" | "bots" | "alerts" | "kill">("queue");
@@ -102,7 +112,7 @@ export default function App() {
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>RAGbot Provider Console</strong>
         <span style={{ fontSize: 12, color: "#fbbf24" }}>Provider-only · separate identity required in staging/prod</span>
-        <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => setApiBase(e.target.value)} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => saveApiBase(e.target.value)} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
         {token ? (
           <span style={{ fontSize: 13 }}>Signed in <button onClick={signOut}>Sign out</button></span>
         ) : (
