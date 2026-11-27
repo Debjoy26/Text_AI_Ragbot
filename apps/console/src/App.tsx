@@ -114,23 +114,27 @@ export default function App() {
           {out && (
             <p style={{ background: out.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>{out.text}</p>
           )}
-          <details style={{ marginTop: 12 }}>
-            <summary>Connection settings</summary>
-            <p style={{ color: "#64748b", fontSize: 13 }}>Google client ID — pre-filled from this site's build (same value as the portal). Change only if instructed.</p>
-            <input
-              value={googleClientId}
-              onChange={(e) => { setGoogleClientId(e.target.value); try { localStorage.setItem("ragbot.consoleGoogleClientId", e.target.value); } catch { /* ignore */ } }}
-              size={50}
-              placeholder="xxx.apps.googleusercontent.com"
-              style={{ width: "100%", boxSizing: "border-box" }}
-            />
-          </details>
-          <details style={{ marginTop: 8 }}>
-            <summary>Or paste a token (local dev / testing)</summary>
-            <label>Token{" "}
-              <input value={token} onChange={(e) => saveToken(e.target.value)} size={48} placeholder="test-provider" style={{ width: "100%", boxSizing: "border-box" }} />
-            </label>
-          </details>
+          {!googleClientId && (
+            <details style={{ marginTop: 12 }}>
+              <summary>Connection settings</summary>
+              <p style={{ color: "#64748b", fontSize: 13 }}>No client ID was baked into this build. Paste the Google client ID for this deployment (same value as the portal).</p>
+              <input
+                value={googleClientId}
+                onChange={(e) => { setGoogleClientId(e.target.value); try { localStorage.setItem("ragbot.consoleGoogleClientId", e.target.value); } catch { /* ignore */ } }}
+                size={50}
+                placeholder="xxx.apps.googleusercontent.com"
+                style={{ width: "100%", boxSizing: "border-box" }}
+              />
+            </details>
+          )}
+          {import.meta.env.DEV && (
+            <details style={{ marginTop: 8 }}>
+              <summary>Or paste a token (local dev / testing)</summary>
+              <label>Token{" "}
+                <input value={token} onChange={(e) => saveToken(e.target.value)} size={48} placeholder="test-provider" style={{ width: "100%", boxSizing: "border-box" }} />
+              </label>
+            </details>
+          )}
         </div>
       </div>
     );

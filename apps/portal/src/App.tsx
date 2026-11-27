@@ -129,15 +129,19 @@ export default function App() {
               {busy ? "Working… " : ""}{notice.text}
             </p>
           )}
-          <details style={{ marginTop: 12 }}>
-            <summary>Connection settings</summary>
-            <p style={{ color: "#64748b", fontSize: 13 }}>Google client ID — pre-filled from this site's build. Change only if instructed.</p>
-            <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" style={{ width: "100%", boxSizing: "border-box" }} />
-          </details>
-          <details style={{ marginTop: 8 }}>
-            <summary>Or paste a token (local dev / testing)</summary>
-            <TestTokenBox onUse={(t) => { setToken(t); save("ragbot.token", t); setNotice({ kind: "ok", text: "Test token set. Open the Service tab to request, or Dashboard to load your bots." }); }} />
-          </details>
+          {!googleClientId && (
+            <details style={{ marginTop: 12 }}>
+              <summary>Connection settings</summary>
+              <p style={{ color: "#64748b", fontSize: 13 }}>No client ID was baked into this build. Paste the Google client ID for this deployment.</p>
+              <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" style={{ width: "100%", boxSizing: "border-box" }} />
+            </details>
+          )}
+          {import.meta.env.DEV && (
+            <details style={{ marginTop: 8 }}>
+              <summary>Or paste a token (local dev / testing)</summary>
+              <TestTokenBox onUse={(t) => { setToken(t); save("ragbot.token", t); setNotice({ kind: "ok", text: "Test token set. Open the Service tab to request, or Dashboard to load your bots." }); }} />
+            </details>
+          )}
         </div>
       </div>
     );
