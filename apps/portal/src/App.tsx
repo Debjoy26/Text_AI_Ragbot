@@ -123,18 +123,18 @@ export default function App() {
         <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 16, padding: 32, maxWidth: 520, width: "100%" }}>
           <h1 style={{ marginTop: 0 }}>RAGbot Client Portal</h1>
           <p style={{ color: "#475569" }}>Sign in to request a chatbot for your website, manage its knowledge, and install the widget. New here? Signing in creates your account and a service request for review.</p>
-          <label style={{ fontSize: 13 }}>API base<br />
-            <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
-          </label>
-          <div ref={gsiDiv} style={{ marginTop: 16 }} />
+          <div ref={gsiDiv} style={{ marginTop: 8 }} />
           {notice && (
             <p style={{ background: notice.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>
               {busy ? "Working… " : ""}{notice.text}
             </p>
           )}
           <details style={{ marginTop: 12 }}>
-            <summary>Google client ID</summary>
-            <p style={{ color: "#64748b", fontSize: 13 }}>Pre-filled from this site's build. Change only if instructed.</p>
+            <summary>Connection settings</summary>
+            <label style={{ fontSize: 13 }}>API base<br />
+              <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
+            </label>
+            <p style={{ color: "#64748b", fontSize: 13 }}>Google client ID — pre-filled from this site's build. Change only if instructed.</p>
             <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" style={{ width: "100%", boxSizing: "border-box" }} />
           </details>
           <details style={{ marginTop: 8 }}>
@@ -162,7 +162,10 @@ export default function App() {
     <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh" }}>
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>RAGbot Client Portal</strong>
-        <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        <details style={{ fontSize: 13 }}>
+          <summary>Connection</summary>
+          <label>API base <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        </details>
         {tenantId ? (
           <span style={{ fontSize: 13 }}>Tenant <code>{tenantId.slice(0, 8)}…</code> · {role} <button onClick={signOut}>Sign out</button></span>
         ) : (

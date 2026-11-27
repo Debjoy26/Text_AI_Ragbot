@@ -114,16 +114,16 @@ export default function App() {
           <h1 style={{ marginTop: 0 }}>RAGbot Provider Console</h1>
           <p style={{ color: "#b91c1c", fontWeight: 600 }}>Staff only. Client portal accounts are rejected here by design.</p>
           <p style={{ color: "#475569" }}>Sign in with your staff Google account to review service requests and operate bots. Every change needs a reason and is audit-logged.</p>
-          <label style={{ fontSize: 13 }}>API base<br />
-            <input value={apiBase} onChange={(e) => saveApiBase(e.target.value)} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
-          </label>
-          <div ref={gsiDiv} style={{ marginTop: 16 }} />
+          <div ref={gsiDiv} style={{ marginTop: 8 }} />
           {out && (
             <p style={{ background: out.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>{out.text}</p>
           )}
           <details style={{ marginTop: 12 }}>
-            <summary>Google client ID</summary>
-            <p style={{ color: "#64748b", fontSize: 13 }}>Pre-filled from this site's build (same value as the portal). Change only if instructed.</p>
+            <summary>Connection settings</summary>
+            <label style={{ fontSize: 13 }}>API base<br />
+              <input value={apiBase} onChange={(e) => saveApiBase(e.target.value)} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
+            </label>
+            <p style={{ color: "#64748b", fontSize: 13 }}>Google client ID — pre-filled from this site's build (same value as the portal). Change only if instructed.</p>
             <input
               value={googleClientId}
               onChange={(e) => { setGoogleClientId(e.target.value); try { localStorage.setItem("ragbot.consoleGoogleClientId", e.target.value); } catch { /* ignore */ } }}
@@ -148,7 +148,10 @@ export default function App() {
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>RAGbot Provider Console</strong>
         <span style={{ fontSize: 12, color: "#fbbf24" }}>Provider-only · separate identity required in staging/prod</span>
-        <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => saveApiBase(e.target.value)} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        <details style={{ fontSize: 13 }}>
+          <summary>Connection</summary>
+          <label>API base <input value={apiBase} onChange={(e) => saveApiBase(e.target.value)} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        </details>
         {token ? (
           <span style={{ fontSize: 13 }}>Signed in <button onClick={signOut}>Sign out</button></span>
         ) : (
