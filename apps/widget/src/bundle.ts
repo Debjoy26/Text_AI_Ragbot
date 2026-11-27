@@ -26,7 +26,10 @@ export function resolveBootArgs(script: HTMLScriptElement): BootArgs | null {
   if (!botId) return null;
   const src = new URL(script.src, window.location.href);
   const api = params.get("api") ?? script.dataset.api ?? src.origin.replace("cdn.", "api.");
-  const cdn = params.get("cdn") ?? script.dataset.cdn ?? src.origin;
+  // Manifest/status live on the API until a CDN publishes them; defaulting the
+  // content base to the API keeps the widget working on any static host with
+  // zero rewrite/publish plumbing. An explicit data-cdn (or ?cdn=) still wins.
+  const cdn = params.get("cdn") ?? script.dataset.cdn ?? api;
   return { botId, cdnBase: cdn, apiBase: api, challenge: script.dataset.challenge };
 }
 
