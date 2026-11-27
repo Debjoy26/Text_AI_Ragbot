@@ -267,3 +267,38 @@ export type FaqApproval = z.infer<typeof FaqApproval>;
 
 export const FaqRecordStatus = z.enum(["draft", "approved"]);
 export type FaqRecordStatus = z.infer<typeof FaqRecordStatus>;
+
+// ---- Per-tenant Gemini key contracts (platform | managed | byok) ----
+
+/**
+ * platform: shared env key (default). managed: provider-provisioned key for
+ * this tenant (client pays provider). byok: client-supplied key (client pays
+ * Google). Mode only; the secret itself never crosses the API except inbound
+ * at set-time and is never returned.
+ */
+export const KeyMode = z.enum(["platform", "managed", "byok"]);
+export type KeyMode = z.infer<typeof KeyMode>;
+
+export const KeySet = z
+  .object({
+    mode: KeyMode,
+    /** Required for managed/byok; forbidden for platform. Validated, encrypted, never logged. */
+    key: z.string().min(20).max(500).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.mode === "platform" && v.key !== undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "key forbidden for platform" });
+    }
+    if (v.mode !== "platform" && v.key === undefined) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "key required for managed/byok" });
+    }
+  });
+export type KeySet = z.infer<typeof KeySet>;
+
+/** Status view: fingerprint only (`…last4`), never the secret. */
+export const KeyStatus = z.object({
+  mode: KeyMode,
+  fingerprint: z.string().nullable(),
+  updatedAt: z.string().datetime().nullable(),
+});
+export type KeyStatus = z.infer<typeof KeyStatus>;

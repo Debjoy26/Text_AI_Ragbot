@@ -36,6 +36,7 @@ export const BACKUP_TABLES = [
   "usage_monthly",
   "outbox",
   "audit_log",
+  "tenant_api_keys",
 ];
 
 export interface BackupManifest {

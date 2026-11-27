@@ -57,8 +57,19 @@ export function createClient(apiBase: string, token: string) {
       call<{ subscription: { status: string; plan: string; endAt: string } }>(
         `/c/subscriptions?botId=${botId}`,
       ),
-    unanswered: (botId: string) =>
-      call<{ unanswered: { q: string; at: string }[] }>(`/c/unanswered?botId=${botId}`),
+  unanswered: (botId: string) =>
+    call<{ unanswered: { q: string; at: string }[] }>(`/c/unanswered?botId=${botId}`),
+  keyStatus: () =>
+    call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/c/key`),
+  setKey: (mode: "byok" | "platform", key?: string) =>
+    call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/c/key`, {
+      method: "POST",
+      body: JSON.stringify(key === undefined ? { mode } : { mode, key }),
+    }),
+  clearKey: () =>
+    call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/c/key`, {
+      method: "DELETE",
+    }),
     bots: () =>
       call<{ bots: { botId: string; publicWidgetId: string; status: string }[] }>(`/c/bots`),
     authGoogle: (idToken: string) =>

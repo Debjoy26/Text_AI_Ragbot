@@ -4,6 +4,7 @@ import {
   MessageRepo,
   OutboxRepo,
   SubscriptionRepo,
+  TenantKeyRepo,
   TenantRepo,
   UsageRepo,
   withTenantTx,
@@ -119,6 +120,19 @@ export class Backend {
     await withTenantTx(this.pg.pool, tenantId, async (db) => {
       await BotRepo.setStatus(db, botId, status);
       await SubscriptionRepo.setStatus(db, botId, status, reason);
+    });
+  }
+
+  /** Persist a tenant key change when on PG (memory stores stay the read model). Revert = platform row (no DELETE: the revert stays in-ledger). */
+  async mirrorKey(
+    tenantId: string,
+    row: { mode: string; ciphertext: string | null; iv: string | null; tag: string | null; fingerprint: string | null } | null,
+  ): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, tenantId, async (db) => {
+      await TenantRepo.ensure(db, tenantId);
+      if (row === null) await TenantKeyRepo.revertToPlatform(db, tenantId);
+      else await TenantKeyRepo.upsert(db, tenantId, row);
     });
   }
 

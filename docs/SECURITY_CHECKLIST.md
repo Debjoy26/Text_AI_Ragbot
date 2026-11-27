@@ -95,3 +95,10 @@
 
 - **No mistakes found outstanding in code under our control** for the items above; every Open item is a staging/environment step, not a code defect, and each names its gate (`STAGING_CHECKLIST.md`).
 - Standing rules: never weaken checks to get green; re-run this checklist on every release; append, don't rewrite.
+
+## 19. Per-tenant API keys — Pass in code (staging-verify pending)
+
+- Secrets are AES-256-GCM ciphertext (`KEY_ENCRYPTION_KEY` 32 B from env; fail closed when missing); plaintext exists only transiently in the setting request. Never logged, never audited, never returned by any endpoint — only mode + fingerprint (`sha256:…last4`) leave the server.
+- Routes: provider set/revert per bot-tenant + client BYOK set/revert (owner-only); client `managed` rejected; portal clients can never reach `/p/*` (tested 403). Billable paths (chat, ingest) 503 on undecryptable rows instead of falling back to the platform key (no silent misattribution).
+- Revert = platform row, never DELETE (guardrail-tested); migration `007` + RLS mirrors tenant isolation; dumps include ciphertext (restores need the same KEK — recorded in `STAGING_CHECKLIST.md`).
+- **Open:** `KEY_ENCRYPTION_KEY` provisioning + rotation drill and live decrypt on staging.

@@ -95,6 +95,10 @@ describe("backend (pg write-through)", () => {
     expect(log.some((q) => q.includes("INSERT INTO outbox"))).toBe(true);
     await backend.mirrorStatus("b", TID, "suspended", "abuse");
     expect(log.some((q) => q.includes("UPDATE bots SET status"))).toBe(true);
+    await backend.mirrorKey(TID, { mode: "managed", ciphertext: "c", iv: "i", tag: "g", fingerprint: "f" });
+    expect(log.some((q) => q.includes("INSERT INTO tenant_api_keys"))).toBe(true);
+    await backend.mirrorKey(TID, null);
+    expect(log.some((q) => q.includes("INSERT INTO tenant_api_keys"))).toBe(true);
     await backend.mirrorProvision({
       tenantId: TID,
       botId: "b",

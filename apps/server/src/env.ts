@@ -14,6 +14,7 @@ const Env = z.object({
   API_PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
   SESSION_SECRET: z.string().min(8).default("p3-dev-min-8-chars-change-me"),
   MANIFEST_SECRET: z.string().min(8).default("p3-dev-min-8-chars-change-me"),
+  KEY_ENCRYPTION_KEY: z.string().min(1).optional(),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   TURNSTILE_SECRET: z.string().min(1).optional(),
   ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),

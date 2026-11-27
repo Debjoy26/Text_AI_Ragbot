@@ -7,6 +7,7 @@ import {
 } from "@ragbot/shared";
 import { FakeLlmProvider } from "@ragbot/llm";
 import { authenticateClient } from "./auth.js";
+import { assertTenantKeyUsable } from "./apikeys.js";
 import { audit } from "./tenant.js";
 import {
   fetchTextWithGuards,
@@ -50,6 +51,11 @@ export function registerKnowledge(
       const bot = app.stores.bots.get(body.botId);
       if (!bot || bot.tenantId !== tenantId) {
         return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      }
+      try {
+        assertTenantKeyUsable(tenantId, app.stores);
+      } catch {
+        return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
       }
       if (store.countActive(tenantId) >= MAX_DOCS_PER_TENANT) {
         return reply.status(429).send({ code: "quota_exceeded", message: "too many documents" });

@@ -47,6 +47,17 @@ export function createConsole(apiBase: string, token: string) {
     call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string }[] }>(`/p/bots`),
   alerts: () =>
     call<{ alerts: { tenantId: string; botId: string; level: number; at: string }[] }>(`/p/usage/alerts`),
+  keyStatus: (botId: string) =>
+    call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/p/bots/${botId}/key`),
+  setKey: (botId: string, mode: "managed" | "byok" | "platform", key?: string) =>
+    call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/p/bots/${botId}/key`, {
+      method: "POST",
+      body: JSON.stringify(key === undefined ? { mode } : { mode, key }),
+    }),
+  clearKey: (botId: string) =>
+    call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/p/bots/${botId}/key`, {
+      method: "DELETE",
+    }),
   };
 }
 

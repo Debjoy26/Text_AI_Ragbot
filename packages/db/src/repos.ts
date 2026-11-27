@@ -17,6 +17,59 @@ export const TenantRepo = {
   },
 };
 
+export interface TenantKeyRow {
+  tenantId: string;
+  mode: string;
+  ciphertext: string | null;
+  iv: string | null;
+  tag: string | null;
+  fingerprint: string | null;
+  updatedAt: string;
+}
+
+/** Per-tenant Gemini keys. Secrets stay ciphertext; only mode + fingerprint are readable. */
+export const TenantKeyRepo = {
+  async get(db: RowsDb, tenantId: string): Promise<TenantKeyRow | null> {
+    const res = await db.query(
+      "SELECT tenant_id, mode, key_ciphertext, key_iv, key_tag, key_fingerprint, updated_at FROM tenant_api_keys WHERE tenant_id = $1",
+      [tenantId],
+    );
+    if (!res.rows.length) return null;
+    const r = res.rows[0];
+    return {
+      tenantId: String(r.tenant_id),
+      mode: String(r.mode),
+      ciphertext: r.key_ciphertext == null ? null : String(r.key_ciphertext),
+      iv: r.key_iv == null ? null : String(r.key_iv),
+      tag: r.key_tag == null ? null : String(r.key_tag),
+      fingerprint: r.key_fingerprint == null ? null : String(r.key_fingerprint),
+      updatedAt: String(r.updated_at),
+    };
+  },
+  async upsert(
+    db: RowsDb,
+    tenantId: string,
+    row: { mode: string; ciphertext: string | null; iv: string | null; tag: string | null; fingerprint: string | null },
+  ): Promise<void> {
+    await db.query(
+      `INSERT INTO tenant_api_keys (tenant_id, mode, key_ciphertext, key_iv, key_tag, key_fingerprint, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, now())
+       ON CONFLICT (tenant_id) DO UPDATE SET mode = $2, key_ciphertext = $3, key_iv = $4, key_tag = $5, key_fingerprint = $6, updated_at = now()`,
+      [tenantId, row.mode, row.ciphertext, row.iv, row.tag, row.fingerprint],
+    );
+  },
+  /** Revert = upsert a platform row (no DELETE anywhere: revert stays auditable in-ledger). */
+  async revertToPlatform(db: RowsDb, tenantId: string): Promise<void> {
+    await TenantKeyRepo.upsert(db, tenantId, {
+      mode: "platform",
+      ciphertext: null,
+      iv: null,
+      tag: null,
+      fingerprint: null,
+    });
+  },
+};
+
 export interface BotRow {
   botId: string;
   tenantId: string;

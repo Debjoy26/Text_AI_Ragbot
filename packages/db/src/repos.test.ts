@@ -8,6 +8,7 @@ import {
   OutboxRepo,
   RequestRepo,
   SubscriptionRepo,
+  TenantKeyRepo,
   TenantRepo,
   UsageRepo,
   type RowsDb,
@@ -131,5 +132,21 @@ describe("pg repositories (fake client)", () => {
     const log: string[] = [];
     await OutboxRepo.enqueue(fakeDb([], log), "t", "email", { to: "a@b.c" });
     expect(log[0]).toContain("outbox");
+  });
+
+  it("upserts, reads, and removes tenant keys without ever selecting secrets", async () => {
+    const row = { tenant_id: "t", mode: "managed", key_ciphertext: "c", key_iv: "i", key_tag: "g", key_fingerprint: "f", updated_at: "u" };
+    const db = fakeDb([row]);
+    const got = await TenantKeyRepo.get(db, "t");
+    expect(got?.mode).toBe("managed");
+    expect(got?.fingerprint).toBe("f");
+    expect(got?.ciphertext).toBe("c");
+    await TenantKeyRepo.upsert(db, "t", { mode: "byok", ciphertext: "c", iv: "i", tag: "g", fingerprint: "f" });
+    expect(String(vi.mocked(db.query).mock.calls.at(-1)?.[0])).toContain("ON CONFLICT (tenant_id)");
+    await TenantKeyRepo.revertToPlatform(db, "t");
+    const last = vi.mocked(db.query).mock.calls.at(-1);
+    expect(String(last?.[0])).toContain("ON CONFLICT (tenant_id)");
+    expect(last?.[1]).toEqual(["t", "platform", null, null, null, null]);
+    expect(await TenantKeyRepo.get(fakeDb([]), "t")).toBeNull();
   });
 });

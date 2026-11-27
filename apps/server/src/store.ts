@@ -16,6 +16,15 @@ export interface AccountLink {
   role: "owner" | "member";
 }
 
+export interface TenantKeyEntry {
+  mode: "platform" | "managed" | "byok";
+  iv: string | null;
+  ciphertext: string | null;
+  tag: string | null;
+  fingerprint: string | null;
+  updatedAt: string;
+}
+
 export interface Stores {
   accounts: Map<string, { id: string; tenantId: string; profile: AccountProfile }>;
   requests: Map<string, StoredServiceRequest>;
@@ -32,6 +41,8 @@ export interface Stores {
   unanswered: { tenantId: string; botId: string; q: string; at: string }[];
   /** P8 sent-notice dedupe (`${botId}:7d|1d`). PG outbox owns this at staging. */
   notified: Set<string>;
+  /** Per-tenant Gemini keys (platform default = absent). Secrets stay ciphertext. */
+  tenantKeys: Map<string, TenantKeyEntry>;
 }
 
 export const MAX_UNANSWERED = 500;
@@ -56,6 +67,7 @@ export function createStores(): Stores {
     invites: new Map(),
     unanswered: [],
     notified: new Set<string>(),
+    tenantKeys: new Map(),
   };
 }
 

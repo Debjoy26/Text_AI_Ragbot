@@ -7,6 +7,8 @@ import {
   ChatRequest,
   DocumentIngest,
   isStatusValidForFaq,
+  KeySet,
+  KeyStatus,
   Manifest,
   MAX_DOC_BYTES,
   OriginValue,
@@ -156,5 +158,17 @@ describe("P2 knowledge contracts", () => {
       DocumentIngest.safeParse({ source: "text", content: "", contentType: null })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("tenant key contracts", () => {
+  it("accepts managed/byok with a key, platform without", () => {
+    expect(KeySet.safeParse({ mode: "managed", key: "AIzaTestKey1234567890" }).success).toBe(true);
+    expect(KeySet.safeParse({ mode: "byok", key: "AIzaTestKey1234567890" }).success).toBe(true);
+    expect(KeySet.safeParse({ mode: "platform" }).success).toBe(true);
+    expect(KeySet.safeParse({ mode: "managed" }).success).toBe(false);
+    expect(KeySet.safeParse({ mode: "byok", key: "short" }).success).toBe(false);
+    expect(KeySet.safeParse({ mode: "platform", key: "AIzaTestKey1234567890" }).success).toBe(false);
+    expect(KeyStatus.safeParse({ mode: "byok", fingerprint: "sha256:abc…7890", updatedAt: new Date().toISOString() }).success).toBe(true);
   });
 });

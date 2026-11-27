@@ -468,7 +468,37 @@ function SubscriptionTab({ api, botId, run }: {
           <p>Plan <strong>{sub.plan}</strong> · Status <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p>
         )}
       </Card>
+      <KeySection api={api} run={run} />
     </div>
+  );
+}
+
+function KeySection({ api, run }: {
+  api: ReturnType<typeof createClient> | null;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [status, setStatus] = useState<{ mode: string; fingerprint: string | null } | null>(null);
+  const [key, setKey] = useState("");
+  async function refresh() {
+    if (!api) return;
+    const r = (await run("key-status", () => api!.keyStatus())) as unknown as { mode: string; fingerprint: string | null } | undefined;
+    if (r) { setStatus(r); setKey(""); }
+  }
+  useEffect(() => { void refresh(); }, [api]);
+  return (
+    <Card>
+      <h3 style={{ marginTop: 0 }}>Gemini key — who pays for AI calls</h3>
+      <p style={{ color: "#64748b", fontSize: 13 }}>
+        <strong>Platform</strong> (default): our shared key, counted against your plan limits.{" "}
+        <strong>Bring your own key</strong>: your Google AI key, your Google bill — paste it below.
+        We store only an encrypted copy plus a fingerprint; the key itself is never displayed back.
+      </p>
+      <p>Mode: <strong>{status?.mode ?? "platform"}</strong>
+        {status?.fingerprint && <> · Key <code style={{ fontSize: 12 }}>{status.fingerprint}</code></>}</p>
+      <input value={key} onChange={(e) => setKey(e.target.value)} size={50} placeholder="AIza… (your Gemini API key)" />{" "}
+      <button disabled={!api || !key} onClick={() => run("key-save", () => api!.setKey("byok", key)).then(() => refresh())}>Use my key</button>{" "}
+      <button disabled={!api || status?.mode === "platform"} onClick={() => run("key-revert", () => api!.clearKey()).then(() => refresh())}>Back to platform key</button>
+    </Card>
   );
 }
 

@@ -312,8 +312,41 @@ function BotsTab({ api, reason, setReason, run }: {
         </Card>
       ))}
       {sub && <Card><p>Plan <strong>{sub.plan}</strong> · <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p></Card>}
+      {bot?.botId && <KeyPanel api={api} botId={bot.botId} run={run} />}
       {!bot?.botId && items.length === 0 && <Card><p style={{ color: "#64748b" }}>No bots yet — approve a request first.</p></Card>}
     </div>
+  );
+}
+
+function KeyPanel({ api, botId, run }: {
+  api: ReturnType<typeof createConsole> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [status, setStatus] = useState<{ mode: string; fingerprint: string | null } | null>(null);
+  const [mode, setMode] = useState<"managed" | "byok">("managed");
+  const [key, setKey] = useState("");
+  async function refresh() {
+    if (!api || !botId) return;
+    const r = (await run("key-status", () => api!.keyStatus(botId))) as unknown as { mode: string; fingerprint: string | null } | undefined;
+    if (r) { setStatus(r); setKey(""); }
+  }
+  useEffect(() => { void refresh(); }, [api, botId]);
+  if (!botId) return null;
+  return (
+    <Card>
+      <h3 style={{ marginTop: 0 }}>Gemini key — platform · provider-managed · client BYOK</h3>
+      <p style={{ color: "#64748b", fontSize: 13 }}>
+        Default is the shared platform key. Set <strong>managed</strong> when the client pays you for a dedicated key,
+        or record a client-supplied key as <strong>byok</strong>. Only a fingerprint is ever shown back.
+      </p>
+      <p>Mode: <strong>{status?.mode ?? "platform"}</strong>
+        {status?.fingerprint && <> · Key <code style={{ fontSize: 12 }}>{status.fingerprint}</code></>}</p>
+      <label><input type="radio" checked={mode === "managed"} onChange={() => setMode("managed")} /> managed</label>{" "}
+      <label><input type="radio" checked={mode === "byok"} onChange={() => setMode("byok")} /> byok</label>{" "}
+      <input value={key} onChange={(e) => setKey(e.target.value)} size={45} placeholder="AIza… (paste, never displayed again)" />{" "}
+      <button disabled={!api || !key} onClick={() => run(`key-set-${mode}`, () => api!.setKey(botId, mode, key)).then(() => refresh())}>Save key</button>{" "}
+      <button disabled={!api || status?.mode === "platform"} onClick={() => run("key-revert", () => api!.clearKey(botId)).then(() => refresh())}>Back to platform</button>
+    </Card>
   );
 }
 

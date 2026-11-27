@@ -18,6 +18,7 @@ Foundations (001): `tenants`, `bots` (`public_widget_id`, status), `audit_log` (
 - **manifests** (004) — immutable published versions: one row per (`bot_id`, `version`), `faqs` JSONB, `signature`; never updated. Tombstone = status token, not a row.
 - **conversations / messages** (004) — `visitor_key`, open/closed; messages carry role, PII-redacted content, tokens, `citations` JSONB. Retention-windowed; never auto-published.
 - **usage_monthly** (004) — PK (`tenant_id`, `bot_id`, month `YYYY-MM`); the budget authority the server updates transactionally while serving.
+- **tenant_api_keys** (007) — per-tenant Gemini keys: `mode` platform|managed|byok; AES-256-GCM `key_ciphertext/iv/tag` under `KEY_ENCRYPTION_KEY` + non-reversible `key_fingerprint`; revert = platform row (no DELETE, stays in-ledger). Platform = no row. Billable paths fail closed (503) on undecryptable rows.
 - **outbox** (004) — `email/purge/notice` jobs (pending/sent/failed + attempts). pg-boss creates its own tables at runtime.
 - **unanswered_queue** — candidate Q/A for client approval; never auto-publishes. **Not yet migrated (Open):** fold into `messages` with an `unanswered` flag or add table in 005 at staging.
 - **grants** — provider access: `scope`, `expires_at`, `revoked_at`, `reason`; metadata-default-deny enforced here.

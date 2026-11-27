@@ -8,6 +8,7 @@ import { loadEnv } from "./env.js";
 import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant.js";
 import { registerOnboarding } from "./onboarding.js";
 import { registerKnowledge } from "./knowledge.js";
+import { registerKeys } from "./keys.js";
 import { registerManifests, type ManifestService } from "./manifest.js";
 import { authenticateProvider } from "./auth.js";
 import {
@@ -20,6 +21,7 @@ import {
 import { IdempotencyCache } from "./idempotency.js";
 import { Breaker } from "./resilience.js";
 import { UsageLedger } from "./usage.js";
+import { assertTenantKeyUsable } from "./apikeys.js";
 import { Backend, type PgContext } from "./backend.js";
 import { citationsValid, estimateTokens, searchActive } from "./rag.js";
 import { NO_ANSWER_MESSAGE, preModerate, redactPii } from "./safety.js";
@@ -72,6 +74,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   const stores = createStores();
   registerOnboarding(app, deps.mailer ?? mailer, stores);
   registerKnowledge(app);
+  registerKeys(app);
   registerManifests(app, stores, env.MANIFEST_SECRET);
   const usage = new UsageLedger();
   let pg: PgContext | undefined;
@@ -181,6 +184,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     const ctx: RequestContext = { tenantId: sub.tenantId as string, actor: "visitor", role: "visitor" };
     const tenantId = requireTenant(ctx);
+    try {
+      assertTenantKeyUsable(tenantId, stores);
+    } catch {
+      return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+    }
     const message = parsed.data.message;
     // Retry-safe: same idempotency key replays the stored response (no double budget).
     const cached = chatIdem.get(parsed.data.idempotencyKey);

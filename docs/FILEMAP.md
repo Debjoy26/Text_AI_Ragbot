@@ -60,6 +60,7 @@
 | `migrations/004_persistence.sql` | Conversations, messages, faqs, immutable manifests, usage_monthly, outbox + RLS. |
 | `migrations/005_indexes.sql` | FK-side + audit-trail + pending-outbox indexes. |
 | `migrations/006_bots_pk.sql` | Renames `bots.id` → `bot_id` to match repositories (names, never ordinals). |
+| `migrations/007_tenant_keys.sql` | Per-tenant Gemini keys (`tenant_api_keys`: mode + AES-256-GCM ciphertext + fingerprint + RLS; revert = platform row). |
 | `src/index.ts` | `listMigrations`, `loadMigration`, `withTenant` (fail-closed), `assertTenantRow` (cross-tenant guard). |
 | `src/migrate.ts` | `migrate()` — ordered, skip-if-applied, one-transaction-per-file runner with `_migrations` ledger + rollback naming. |
 | `src/cli.ts` | Real migration run (`pnpm migrate`): connects via `SESSION_POOLER_URL`/`DATABASE_URL`, never auto-runs. |
@@ -103,7 +104,8 @@
 | `src/idempotency.ts` | Bounded LRU idempotency cache (1k keys / 10 min) for retry-safe chat. |
 | `src/resilience.ts` | Circuit breaker (failures/cooldown/half-open) for provider calls. |
 | `src/logger.ts` | JSON-line `log()` (ts/level/msg/fields). |
-| `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status; memory read model until staging verifies PG reads. |
+| `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status/tenant keys; memory read model until staging verifies PG reads. |
+| `src/apikeys.ts` (+ `src/apikeys.test.ts`, `src/keys.ts`, `src/keys.test.ts`) | Per-tenant Gemini keys: AES-256-GCM seal/open + fingerprint, `resolveGeminiKey` seam for the real provider swap, fail-closed usability gate; provider managed + client BYOK routes (secret never returned); key tests incl. no-leak + 503 paths. |
 | `src/backend.test.ts` | Memory no-op paths + pg write-through query assertions (fake pool). |
 | `src/jobs.ts` | Scheduled `runExpiry` (expire + tombstone + notices, deduped) + `startJobs` interval driver. |
 | `src/jobs.test.ts` | Expiry, notice windows, no-dupe, tombstone purge recording. |

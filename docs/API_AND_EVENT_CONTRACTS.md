@@ -14,11 +14,11 @@ JSON REST + SSE (`text/event-stream`); UTC ISO-8601; errors `{code, message}` �
 
 ## Client portal API (JWT)
 
-- `GET/PUT /c/profile`, `GET/POST /c/members` (Owner-only mutating), `POST /c/requests`, `GET /c/subscriptions` (view), `GET/POST /c/bots/:id/origins` (Owner-only post-approval edits logged), `POST /c/ingest` (body limit = MAX_DOC_BYTES + 1 MB; text/URL/PDF), `GET /c/ingest/:jobId`, `POST /c/faqs` + `POST /c/faqs/:id/approve` (disclosure confirm), `POST /c/manifests/publish` (409 when nothing approved), `GET /c/search` (budget-checked), `GET /c/unanswered` (tenant-scoped review queue; never auto-publishes).
+- `GET/PUT /c/profile`, `GET/POST /c/members` (Owner-only mutating), `POST /c/requests`, `GET /c/subscriptions` (view), `GET/POST /c/bots/:id/origins` (Owner-only post-approval edits logged), `POST /c/ingest` (body limit = MAX_DOC_BYTES + 1 MB; text/URL/PDF), `GET /c/ingest/:jobId`, `POST /c/faqs` + `POST /c/faqs/:id/approve` (disclosure confirm), `POST /c/manifests/publish` (409 when nothing approved), `GET /c/search` (budget-checked), `GET /c/unanswered` (tenant-scoped review queue; never auto-publishes), `GET/POST/DELETE /c/key` (Owner-only BYOK set/revert; fingerprint-only reads).
 
 ## Provider console API (Access-gated)
 
-- `GET /p/accounts?filter=pending|expiring`, `POST /p/requests/:id/{approve|reject}` (reason → Brevo email + provision on approve), `PUT /p/subscriptions/:botId` (plan/dates/limits/status + reason; suspend/revoke need `confirm:true`), `POST /p/bots/:id/{kill|restore|rotate-id}`, `POST /p/llm/stop|resume` (global switch), `GET /p/usage/alerts`.
+- `GET /p/accounts?filter=pending|expiring`, `POST /p/requests/:id/{approve|reject}` (reason → Brevo email + provision on approve), `PUT /p/subscriptions/:botId` (plan/dates/limits/status + reason; suspend/revoke need `confirm:true`), `POST /p/bots/:id/{kill|restore|rotate-id}`, `GET/POST/DELETE /p/bots/:botId/key` (managed/BYOK set/revert at approval or rotation; fingerprint-only reads), `POST /p/llm/stop|resume` (global switch), `GET /p/usage/alerts`.
 
 ## Events / jobs (pg-boss, session pooler only)
 
