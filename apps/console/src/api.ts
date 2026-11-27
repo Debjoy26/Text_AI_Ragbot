@@ -9,8 +9,9 @@ export class ApiError extends Error {
 }
 
 export function createConsole(apiBase: string, token: string) {
+  const base = apiBase.trim().replace(/\/+$/, "");
   async function call<T>(path: string, init?: RequestInit): Promise<T> {
-    const res = await fetch(`${apiBase}${path}`, {
+    const res = await fetch(`${base}${path}`, {
       ...init,
       headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...init?.headers },
     });
