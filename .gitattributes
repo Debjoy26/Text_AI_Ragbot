@@ -1,4 +1,4 @@
-# Windows CRLF for bat/ps1, LF everywhere else (parity rule §3A)
+# Windows-native: CRLF for bat/ps1, LF enforced in repo for code/docs/migrations (parity rule §3A)
 * text=auto
 *.ts text eol=lf
 *.tsx text eol=lf

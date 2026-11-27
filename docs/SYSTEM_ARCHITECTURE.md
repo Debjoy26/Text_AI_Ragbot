@@ -15,7 +15,7 @@ Worker (Render, same image 2nd process): pg-boss on session :5432 + cron — exp
 Email: Brevo. Secrets: Render + Supabase. Logs: host + uptime ping.
 ```
 
-Envs: local (WSL2 + native PG or hosted dev project) · staging (free/minimal tiers, separate DB/bucket/auth/keys) · production. Separate subdomains for CDN assets, visitor API, portal, console. No real customer data outside production.
+Envs: local (Windows-native PowerShell + native PG or hosted dev project) · staging (free/minimal tiers, separate DB/bucket/auth/keys) · production (Linux hosted). Separate subdomains for CDN assets, visitor API, portal, console. No real customer data outside production.
 
 ## 2. Components
 

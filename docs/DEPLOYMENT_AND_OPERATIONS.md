@@ -18,7 +18,7 @@ GitHub Actions: lint + `tsc --noEmit` + Vitest + Playwright + secret scan + depe
 
 Supabase daily backups 7d (Pro) + pre-launch **restore rehearsal**; PITR $100/mo added by ~100 tenants; bucket versioning; uptime checks on API + manifest/status; spend alerts on Gemini + Supabase + Render + Brevo; secrets in managers; MFA everywhere.
 
-**Operator-owned dumps (works on Free too):** `SESSION_POOLER_URL=<owner-conn> pnpm --filter @ragbot/db backup [outdir]` writes one JSON file per table + `manifest.json` (timestamp, migrations, row counts) and self-verifies. Run before every migration and weekly on staging; copy the folder off-machine.
+**Operator-owned dumps (works on Free too):** `SESSION_POOLER_URL=<owner-conn> pnpm --filter @ragbot/db backup [outdir]` (PowerShell: `$env:SESSION_POOLER_URL='...'; pnpm --filter @ragbot/db backup [outdir]`) writes one JSON file per table + `manifest.json` (timestamp, migrations, row counts) and self-verifies. Run before every migration and weekly on staging; copy the folder off-machine.
 - **Verify (no DB needed):** the CLI prints `verify: clean` or lists mismatches; never restore an unverified folder.
 - **Restore rehearsal:** restore only into an **empty scratch project** (never the live one), then run `pnpm smoke` against it and compare row counts with the manifest.
 - **Why a wrong query can't wipe us:** migrations are one-transaction-per-file, skip-if-applied, and re-runnable as no-ops; app code contains **zero** `DELETE`/`TRUNCATE`/`DROP TABLE` (enforced by `guardrails.test.ts`, which fails the build on any occurrence — DDL lives only in `packages/db/migrations`); restores are per-table transactions with rollback + `ON CONFLICT DO NOTHING` and refuse to run without `YES` (plus a production-target block).

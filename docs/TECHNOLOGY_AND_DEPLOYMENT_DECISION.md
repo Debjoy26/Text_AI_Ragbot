@@ -36,4 +36,4 @@ Free tiers treated as paid where they break §1: Render-free sleep, Supabase-fre
 
 ## Parity
 
-§3A unchanged on all approaches; B preserves it (Fastify + pg-boss + same PG major/pgvector everywhere; WSL2 local). Staging gaps named in README; 100-tenant SSE/PG/queue check required pre-release.
+§3A unchanged on all approaches; B preserves it (Fastify + pg-boss + same PG major/pgvector everywhere; Windows-native local, Linux hosted). Staging gaps named in README; 100-tenant SSE/PG/queue check required pre-release.

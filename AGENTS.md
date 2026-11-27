@@ -14,7 +14,7 @@ Multi-tenant embeddable AI widget (script snippet, not extension/CMS-bound). Sta
 ## 3. How to work
 
 - Small testable phases with acceptance criteria. Foundations first: identity → tenant isolation → audit → data model → contracts, then features.
-- One stack everywhere (TS strict, pnpm `--frozen-lockfile`, Fastify+SSE, pg-boss on **session `:5432` only**, Zod at startup, UTC). Windows operator uses WSL2. No Docker/AWS/K8s without justification.
+- One stack everywhere (TS strict, pnpm `--frozen-lockfile`, Fastify+SSE, pg-boss on **session `:5432` only**, Zod at startup, UTC). Windows-native operator (PowerShell; WSL2 not required). No Docker/AWS/K8s without justification.
 - Mocks behind interfaces only (fake deterministic Gemini default locally/CI; email sink; FS adapter; no-op purge; Turnstile test keys). Real providers in staging/prod only.
 - Same commands: `install / build / test / migrate / start`. Lint + `tsc --noEmit` + Vitest + Playwright (where touched) + secret scan per change.
 - Verify from official docs with URL+date; mark everything else `Unverified + date`. Never present estimates as quotes. Costs in INR (1 USD ≈ ₹90 est., GST extra) + USD.

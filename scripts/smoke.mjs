@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Staging smoke test: sign-in → ingest → chat → FAQ hit → suspended-bot check.
 // Usage: SMOKE_BASE_URL=https://api.staging.example SMOKE_CLIENT_TOKEN=... SMOKE_PROVIDER_TOKEN=... pnpm smoke
+// PowerShell: $env:SMOKE_BASE_URL='...'; $env:SMOKE_CLIENT_TOKEN='...'; $env:SMOKE_PROVIDER_TOKEN='...'; pnpm smoke
 // Never runs against production without explicit owner approval.
 
 import { randomUUID } from "node:crypto";

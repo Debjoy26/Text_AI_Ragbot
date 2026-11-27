@@ -67,7 +67,7 @@
 | Timestamp logs | Done | UTC ISO-8601 everywhere (`monthKey`, audit, logs) |
 | Monitoring / alerting | Open | Uptime checks + spend alerts are `STAGING_CHECKLIST.md` steps 5–7; budget alerts fire in-app today |
 | Error tracking | Open | Host logs first per simplicity rules; add Sentry only if logs prove insufficient |
-| Time zones | Done | UTC everywhere; WSL2/Linux parity rules (`AGENTS.md`) |
+| Time zones | Done | UTC everywhere; Windows-native + Linux-hosted parity rules (`AGENTS.md`) |
 | Character encoding | Done | UTF-8 end to end; `\r\n` normalization; `TextDecoder` on fetch; unicode covered in chunking tests |
 | Concurrency / async-await | Done | Single-threaded atomic sections + PG row-atomic upserts; no floating promises (`void` + catch); breaker serializes provider pressure |
 | Database migrations | Done | Ordered, transactional, skip-if-applied, traversal-guarded runner + real CLI (tested; live run done: 001–004) |
