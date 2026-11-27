@@ -1,74 +1,250 @@
-import { useMemo, useState } from "react";
-import { createConsole } from "./api.js";
+import { useEffect, useMemo, useState } from "react";
+import { ApiError, createConsole } from "./api.js";
+
+function Badge({ value, good = ["active"], bad = ["suspended", "revoked", "expired"] }: { value: string; good?: string[]; bad?: string[] }) {
+  const color = good.includes(value) ? "#15803d" : bad.includes(value) ? "#b91c1c" : "#a16207";
+  const bg = good.includes(value) ? "#dcfce7" : bad.includes(value) ? "#fee2e2" : "#fef9c3";
+  return <span style={{ background: bg, color, borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 600 }}>{value}</span>;
+}
+
+function Card({ children }: { children: React.ReactNode }) {
+  return <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 16, marginBottom: 12 }}>{children}</div>;
+}
 
 export default function App() {
   const [apiBase, setApiBase] = useState("http://localhost:3000");
-  const [token, setToken] = useState("");
-  const [out, setOut] = useState("");
-  const [requestId, setRequestId] = useState("");
-  const [botId, setBotId] = useState("");
+  const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
+  const [tab, setTab] = useState<"queue" | "bots" | "alerts" | "kill">("queue");
+  const [out, setOut] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState("recorded decision");
 
-  const api = useMemo(() => createConsole(apiBase, token.replace(/^Bearer /, "")), [apiBase, token]);
+  const api = useMemo(
+    () => (token ? createConsole(apiBase, token.replace(/^Bearer /, "")) : null),
+    [apiBase, token],
+  );
 
-  async function run(label: string, fn: () => Promise<unknown>) {
+  function saveToken(t: string) {
+    setToken(t);
+    try { localStorage.setItem("ragbot.consoleToken", t); } catch { /* ignore */ }
+  }
+
+  async function run(label: string, fn: () => Promise<unknown>, refresh?: () => void): Promise<unknown> {
+    setBusy(label); setOut(null);
     try {
-      setOut(`${label}: ${JSON.stringify(await fn())}`);
+      const r = await fn();
+      setOut({ kind: "ok", text: `${label}: ok` });
+      refresh?.();
+      return r;
     } catch (e) {
-      setOut(`${label} FAILED: ${e instanceof Error ? `${(e as { status?: number }).status ?? ""} ${e.message}` : e}`);
+      const msg = e instanceof ApiError ? `${e.code} (HTTP ${e.status})` : String(e);
+      setOut({ kind: "err", text: `${label} FAILED: ${msg}` });
+      return undefined;
+    } finally {
+      setBusy(null);
     }
   }
 
   return (
-    <div style={{ fontFamily: "system-ui", maxWidth: 860, margin: "0 auto", padding: 16 }}>
-      <h1>RAGbot Provider Console</h1>
-      <p style={{ color: "#555" }}>
-      Local dev: paste the <code>test-provider</code> token. Staging/prod: behind Cloudflare Access (Google/OTP,
-      MFA, email allowlist) — never exposed publicly. No token is stored anywhere except this tab's memory.
-      </p>
-      <label>
-        API base <input value={apiBase} onChange={(e) => setApiBase(e.target.value)} size={32} />
-      </label>{" "}
-      <label>
-        Token <input value={token} onChange={(e) => setToken(e.target.value)} size={24} />
-      </label>
-      <div style={{ marginTop: 12, display: "grid", gap: 12 }}>
-        <section style={{ border: "1px solid #ddd", padding: 12 }}>
-          <h2>Service requests</h2>
-          <label>
-            Request ID <input value={requestId} onChange={(e) => setRequestId(e.target.value)} size={40} />
-          </label>{" "}
-          <button onClick={() => run("approve", () => api.approve(requestId))}>Approve + provision</button>{" "}
-          <button onClick={() => run("reject", () => api.reject(requestId, reason))}>Reject</button>
-        </section>
-        <section style={{ border: "1px solid #ddd", padding: 12 }}>
-          <h2>Subscription + bot</h2>
-          <label>
-            Bot ID <input value={botId} onChange={(e) => setBotId(e.target.value)} size={40} />
-          </label>{" "}
-          <label>
-            Reason <input value={reason} onChange={(e) => setReason(e.target.value)} size={30} />
-          </label>
-          <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button onClick={() => run("suspend", () => api.changeSubscription(botId, "suspended", reason, true))}>
-              Suspend
+    <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh" }}>
+      <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+        <strong>RAGbot Provider Console</strong>
+        <span style={{ fontSize: 12, color: "#fbbf24" }}>Provider-only · separate identity required in staging/prod</span>
+        <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => setApiBase(e.target.value)} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        <label style={{ fontSize: 13 }}>Token <input value={token} onChange={(e) => saveToken(e.target.value)} size={24} placeholder="test-provider (local only)" style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+      </header>
+      <div style={{ display: "flex", maxWidth: 1080, margin: "0 auto" }}>
+        <nav style={{ width: 170, padding: "16px 8px 16px 20px", display: "flex", flexDirection: "column", gap: 4 }}>
+          {(["queue", "bots", "alerts", "kill"] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTab(t)}
+              disabled={!api}
+              style={{
+                textAlign: "left", padding: "8px 12px", borderRadius: 8, cursor: "pointer", textTransform: "capitalize",
+                border: tab === t ? "1px solid #1d4ed8" : "1px solid transparent",
+                background: tab === t ? "#dbeafe" : "transparent", fontWeight: tab === t ? 700 : 400,
+              }}
+            >
+              {t === "queue" ? "Requests" : t === "bots" ? "Bots" : t === "alerts" ? "Usage alerts" : "Kill switches"}
             </button>
-            <button onClick={() => run("revoke", () => api.changeSubscription(botId, "revoked", reason, true))}>
-              Revoke
-            </button>
-            <button onClick={() => run("restore", () => api.restore(botId, reason))}>Restore</button>
-            <button onClick={() => run("kill", () => api.kill(botId, reason))}>Kill switch</button>
-            <button onClick={() => run("status", () => api.botStatus(botId))}>Public status</button>
-          </div>
-        </section>
-        <section style={{ border: "1px solid #ddd", padding: 12 }}>
-          <h2>Global LLM switch</h2>
-          <button onClick={() => run("llm-stop", () => api.llmStop(reason))}>Stop all LLM calls</button>{" "}
-          <button onClick={() => run("llm-resume", () => api.llmResume())}>Resume</button>
-        </section>
+          ))}
+        </nav>
+        <main style={{ flex: 1, padding: 20 }}>
+          {out && (
+            <p style={{ background: out.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>
+              {busy ? "Working… " : ""}{out.text}
+            </p>
+          )}
+          {!api && <Card><p>Enter a provider token above to begin. Local dev: <code>test-provider</code>. Staging/prod: behind Cloudflare Access — never paste real credentials anywhere but the Access gate and this box.</p></Card>}
+          {tab === "queue" && <QueueTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "bots" && <BotsTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "alerts" && <AlertsTab api={api} run={run} />}
+          {tab === "kill" && <KillTab api={api} reason={reason} setReason={setReason} run={run} />}
+        </main>
       </div>
-      <h3>Result</h3>
-      <pre style={{ background: "#f3f4f6", padding: 12, whiteSpace: "pre-wrap" }}>{out || "—"}</pre>
+    </div>
+  );
+}
+
+function ReasonBox({ reason, setReason }: { reason: string; setReason: (s: string) => void }) {
+  return (
+    <label style={{ fontSize: 13 }}>Reason (required, audit-logged){" "}
+      <input value={reason} onChange={(e) => setReason(e.target.value)} size={40} placeholder="why is this changing?" />
+    </label>
+  );
+}
+
+function QueueTab({ api, reason, setReason, run }: {
+  api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [filter, setFilter] = useState("pending");
+  const [items, setItems] = useState<{ id: string; tenantId: string; status: string; createdAt: string; requesterEmail: string | null }[]>([]);
+  async function refresh() {
+    if (!api) return;
+    const r = (await run("queue", () => api!.requests(filter === "all" ? undefined : filter))) as unknown as
+      { requests: { id: string; tenantId: string; status: string; createdAt: string; requesterEmail: string | null }[] } | undefined;
+    if (r) setItems(r.requests);
+  }
+  useEffect(() => { void refresh(); }, [api, filter]);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Service requests {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({items.length})</span>}</h2>
+      <Card>
+        <ReasonBox reason={reason} setReason={setReason} />{" "}
+        <label style={{ fontSize: 13 }}>Show{" "}
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="pending">pending</option>
+            <option value="approved">approved</option>
+            <option value="rejected">rejected</option>
+            <option value="all">all</option>
+          </select>
+        </label>{" "}
+        <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
+      </Card>
+      {items.length === 0 && <Card><p style={{ color: "#64748b" }}>Empty. Submit a request from the client portal to see it here.</p></Card>}
+      {items.map((r) => (
+        <Card key={r.id}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <Badge value={r.status} good={["approved"]} />
+            <code style={{ fontSize: 12 }}>{r.id}</code>
+            <span style={{ fontSize: 13 }}>{r.requesterEmail ?? "no email"} · {new Date(r.createdAt).toLocaleString()}</span>
+          </div>
+          {r.status === "pending" && (
+            <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+              <button disabled={!api} onClick={() => run(`approve ${r.id.slice(0, 8)}`, () => api!.approve(r.id), refresh)}>Approve + provision</button>
+              <button disabled={!api || !reason} onClick={() => run(`reject ${r.id.slice(0, 8)}`, () => api!.reject(r.id, reason), refresh)}>Reject</button>
+            </div>
+          )}
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function BotsTab({ api, reason, setReason, run }: {
+  api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string }[]>([]);
+  const [selected, setSelected] = useState("");
+  const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
+  async function refresh() {
+    if (!api) return;
+    const r = (await run("bots", () => api!.bots())) as unknown as
+      { bots: { botId: string; tenantId: string; publicWidgetId: string; status: string }[] } | undefined;
+    if (r) {
+      setItems(r.bots);
+      if (!r.bots.some((b) => b.botId === selected) && r.bots.length > 0) setSelected(r.bots[0].botId);
+    }
+  }
+  useEffect(() => { void refresh(); }, [api]);
+  const bot = items.find((b) => b.botId === selected);
+  async function changeStatus(status: "suspended" | "revoked" | "active", needsConfirm: boolean) {
+    if (!api || !bot) return;
+    await run(status, () => api!.changeSubscription(bot.botId, status, reason, needsConfirm), refresh);
+  }
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Bots {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({items.length})</span>}</h2>
+      <Card>
+        <ReasonBox reason={reason} setReason={setReason} />{" "}
+        <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
+      </Card>
+      {items.map((b) => (
+        <Card key={b.botId}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <strong>{b.publicWidgetId}</strong> <Badge value={b.status} />
+            <button onClick={() => setSelected(b.botId)} disabled={selected === b.botId}>{selected === b.botId ? "Selected" : "Select"}</button>
+          </div>
+          {selected === b.botId && (
+            <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <button disabled={!api || !reason} onClick={() => changeStatus("suspended", true)}>Suspend</button>
+              <button disabled={!api || !reason} onClick={() => changeStatus("active", false)}>Restore / activate</button>
+              <button disabled={!api || !reason} onClick={() => changeStatus("revoked", true)}>Revoke</button>
+              <button disabled={!api || !reason} onClick={() => run("kill", () => api!.kill(b.botId, reason), refresh)}>Kill switch</button>
+        <button disabled={!api} onClick={() => run("status", () => api!.botStatus(b.botId))}>Public status</button>
+        <button disabled={!api} onClick={() => run("subscription", async () => {
+          const s = await api!.getSubscription(b.botId);
+          setSub({ status: s.subscription.status, plan: s.subscription.plan, endAt: s.subscription.endAt });
+          return s.subscription;
+        })}>Subscription</button>
+            </div>
+          )}
+        </Card>
+      ))}
+      {sub && <Card><p>Plan <strong>{sub.plan}</strong> · <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p></Card>}
+      {!bot?.botId && items.length === 0 && <Card><p style={{ color: "#64748b" }}>No bots yet — approve a request first.</p></Card>}
+    </div>
+  );
+}
+
+function AlertsTab({ api, run }: {
+  api: ReturnType<typeof createConsole> | null;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [alerts, setAlerts] = useState<{ tenantId: string; botId: string; level: number; at: string }[]>([]);
+  async function refresh() {
+    if (!api) return;
+    const r = (await run("alerts", () => api!.alerts())) as unknown as
+      { alerts: { tenantId: string; botId: string; level: number; at: string }[] } | undefined;
+    if (r) setAlerts(r.alerts);
+  }
+  useEffect(() => { void refresh(); }, [api]);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Usage alerts</h2>
+      <Card>
+        <p>Fires at 50 / 80 / 100% of a tenant's monthly budget. Empty is good news.</p>
+        <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
+        {alerts.length > 0 ? (
+          <ul>{alerts.map((a, i) => (
+            <li key={i}><strong>{a.level}%</strong> — bot <code>{a.botId.slice(0, 8)}…</code> tenant <code>{a.tenantId.slice(0, 8)}…</code> at {new Date(a.at).toLocaleString()}</li>
+          ))}</ul>
+        ) : <p style={{ color: "#64748b" }}>No alerts recorded.</p>}
+      </Card>
+    </div>
+  );
+}
+
+function KillTab({ api, reason, setReason, run }: {
+  api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Global LLM kill switch</h2>
+      <Card>
+        <p><strong>Stops all LLM calls platform-wide, immediately.</strong> Budgets, per-bot switches, and WAF stay as they are. Use for cost spikes or incidents — then resume when clear.</p>
+        <ReasonBox reason={reason} setReason={setReason} />
+        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+          <button disabled={!api || !reason} onClick={() => run("llm-stop", () => api!.llmStop(reason))} style={{ background: "#b91c1c", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}>
+            Stop all LLM calls
+          </button>
+          <button disabled={!api} onClick={() => run("llm-resume", () => api!.llmResume())}>Resume</button>
+        </div>
+      </Card>
     </div>
   );
 }

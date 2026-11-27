@@ -6,7 +6,7 @@ import {
   MAX_DOC_BYTES,
 } from "@ragbot/shared";
 import { FakeLlmProvider } from "@ragbot/llm";
-import { clientContextFromHeader } from "./auth.js";
+import { authenticateClient } from "./auth.js";
 import { audit } from "./tenant.js";
 import {
   fetchTextWithGuards,
@@ -37,7 +37,7 @@ export function registerKnowledge(
   // Body cap: Fastify's 1 MB default would reject the 20 MB document limit.
   app.post("/c/ingest", { bodyLimit: MAX_DOC_BYTES + 1024 * 1024 }, async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => app.stores.googleLinks.get(sub));
       const tenantId = ctx.tenantId as string;
       const body = (req.body ?? {}) as {
         botId?: unknown;
@@ -111,7 +111,7 @@ export function registerKnowledge(
 
   app.get("/c/ingest/:jobId", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => app.stores.googleLinks.get(sub));
       const job = store.jobs.get((req.params as { jobId: string }).jobId);
       if (!job || job.tenantId !== ctx.tenantId) {
         return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
@@ -125,7 +125,7 @@ export function registerKnowledge(
   // Tenant-scoped retrieval for the RAG backend path.
   app.get("/c/search", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => app.stores.googleLinks.get(sub));
       const tenantId = ctx.tenantId as string;
       const q = req.query as { botId?: string; q?: string };
       if (!q.botId || !q.q) {
@@ -157,7 +157,7 @@ export function registerKnowledge(
   // Client reviews unanswered questions (candidates for FAQ approval; never auto-published).
   app.get("/c/unanswered", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => app.stores.googleLinks.get(sub));
       const botId = (req.query as { botId?: string }).botId;
       const items = app.stores.unanswered.filter(
         (u) => u.tenantId === ctx.tenantId && (!botId || u.botId === botId),

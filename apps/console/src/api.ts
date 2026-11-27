@@ -23,11 +23,13 @@ export function createConsole(apiBase: string, token: string) {
       call(`/p/requests/${requestId}/approve`, { method: "POST", body: JSON.stringify({}) }),
     reject: (requestId: string, reason: string) =>
       call(`/p/requests/${requestId}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
-    changeSubscription: (botId: string, status: string, reason: string, confirm: boolean, endAt?: string) =>
-      call(`/p/subscriptions/${botId}`, {
-        method: "PUT",
-        body: JSON.stringify({ status, reason, confirm, endAt }),
-      }),
+  changeSubscription: (botId: string, status: string, reason: string, confirm: boolean, endAt?: string) =>
+    call<{ subscription: { status: string; plan: string; endAt: string } }>(`/p/subscriptions/${botId}`, {
+      method: "PUT",
+      body: JSON.stringify({ status, reason, confirm, endAt }),
+    }),
+  getSubscription: (botId: string) =>
+    call<{ subscription: { status: string; plan: string; endAt: string } }>(`/p/subscriptions/${botId}`),
     kill: (botId: string, reason: string) =>
       call(`/p/bots/${botId}/kill`, { method: "POST", body: JSON.stringify({ reason, confirm: true }) }),
     restore: (botId: string, reason: string) =>
@@ -36,6 +38,14 @@ export function createConsole(apiBase: string, token: string) {
       call("/p/llm/stop", { method: "POST", body: JSON.stringify({ reason }) }),
     llmResume: () => call("/p/llm/resume", { method: "POST", body: JSON.stringify({}) }),
     botStatus: (botId: string) => call<{ status: string }>(`/m/${botId}/status`),
+  requests: (status?: string) =>
+    call<{ requests: { id: string; tenantId: string; status: string; createdAt: string; requesterEmail: string | null }[] }>(
+      `/p/requests${status ? `?status=${status}` : ""}`,
+    ),
+  bots: () =>
+    call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string }[] }>(`/p/bots`),
+  alerts: () =>
+    call<{ alerts: { tenantId: string; botId: string; level: number; at: string }[] }>(`/p/usage/alerts`),
   };
 }
 

@@ -58,6 +58,18 @@ export function createClient(apiBase: string, token: string) {
       ),
     unanswered: (botId: string) =>
       call<{ unanswered: { q: string; at: string }[] }>(`/c/unanswered?botId=${botId}`),
+    bots: () =>
+      call<{ bots: { botId: string; publicWidgetId: string; status: string }[] }>(`/c/bots`),
+    authGoogle: (idToken: string) =>
+      call<{ tenantId: string; role: string; requestId?: string; status?: string }>(`/c/auth/google`, {
+        method: "POST",
+        body: JSON.stringify({ idToken }),
+      }),
+    inviteMember: (email: string) =>
+      call<{ email: string; role: string }>(`/c/members`, {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      }),
   };
 }
 

@@ -12,8 +12,10 @@ const Env = z.object({
   EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),
   EMBEDDING_DIMENSIONS: z.coerce.number().int().default(768),
   API_PUBLIC_BASE_URL: z.string().url().default("http://localhost:3000"),
-  SESSION_SECRET: z.string().min(8).default("p3-dev-session-secret"),
-  MANIFEST_SECRET: z.string().min(8).default("p3-dev-manifest-secret"),
+  SESSION_SECRET: z.string().min(8).default("p3-dev-min-8-chars-change-me"),
+  MANIFEST_SECRET: z.string().min(8).default("p3-dev-min-8-chars-change-me"),
+  GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+  TURNSTILE_SECRET: z.string().min(1).optional(),
   STORE_BACKEND: z.enum(["memory", "pg"]).default("memory"),
 });
 

@@ -1,197 +1,519 @@
-import { useMemo, useState } from "react";
-import { createClient } from "./api.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ApiError, createClient } from "./api.js";
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize(opts: { client_id: string; callback: (r: { credential: string }) => void }): void;
+          renderButton(el: HTMLElement, opts: Record<string, unknown>): void;
+        };
+      };
+    };
+  }
+}
+
+type Tab = "dashboard" | "service" | "knowledge" | "faqs" | "origins" | "team" | "subscription" | "unanswered" | "install";
 
 const NULLS = {
-  orgName: null,
-  industry: null,
-  websiteUrls: null,
-  country: null,
-  timezone: null,
-  logoUrl: null,
-  brandColor: null,
-  billingName: null,
-  billingEmail: null,
-  billingPhone: null,
-  billingAddress: null,
-  taxNumber: null,
-  contactCard: null,
+  orgName: null, industry: null, websiteUrls: null, country: null, timezone: null,
+  logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null,
+  billingAddress: null, taxNumber: null, contactCard: null,
 };
 
+function load(key: string, fallback: string): string {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function save(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* private mode */ }
+}
+
+function Badge({ value, good = ["active"], bad = ["suspended", "revoked", "expired"] }: { value: string; good?: string[]; bad?: string[] }) {
+  const color = good.includes(value) ? "#15803d" : bad.includes(value) ? "#b91c1c" : "#a16207";
+  const bg = good.includes(value) ? "#dcfce7" : bad.includes(value) ? "#fee2e2" : "#fef9c3";
+  return <span style={{ background: bg, color, borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 600 }}>{value}</span>;
+}
+
 export default function App() {
-  const [apiBase, setApiBase] = useState("http://localhost:3000");
-  const [token, setToken] = useState("");
-  const [tab, setTab] = useState("request");
-  const [out, setOut] = useState<string>("");
-  const [email, setEmail] = useState("owner@example.com");
-  const [requestId, setRequestId] = useState("");
+  const [apiBase, setApiBase] = useState(() => load("ragbot.apiBase", "http://localhost:3000"));
+  const [token, setToken] = useState(() => load("ragbot.token", ""));
+  const [tenantId, setTenantId] = useState(() => load("ragbot.tenant", ""));
+  const [role, setRole] = useState(() => load("ragbot.role", ""));
+  const [googleClientId, setGoogleClientId] = useState(() => load("ragbot.googleClientId", ""));
+  const [tab, setTab] = useState<Tab>("dashboard");
   const [botId, setBotId] = useState("");
-  const [docText, setDocText] = useState("Our refund policy allows returns within 30 days.");
-  const [docKey, setDocKey] = useState("policy");
-  const [faqQ, setFaqQ] = useState("What is the refund policy?");
-  const [faqA, setFaqA] = useState("Returns within 30 days.");
-  const [faqId, setFaqId] = useState("");
-  const [origin, setOrigin] = useState("example.com");
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const api = useMemo(
-    () => (token ? createClient(apiBase, token.replace(/^Bearer /, "")) : null),
-    [apiBase, token],
-  );
+  const api = useMemo(() => (token ? createClient(apiBase, token.replace(/^Bearer /, "")) : null), [apiBase, token]);
+  const gsiDiv = useRef<HTMLDivElement | null>(null);
 
-  async function run(label: string, fn: () => Promise<unknown>) {
+  // Google Identity Services button (real sign-in when a client ID is configured).
+  const handleGoogleRef = useRef<(credential: string) => void>(() => {});
+  handleGoogleRef.current = (credential: string) => { void handleGoogle(credential); };
+  useEffect(() => {
+    const render = () => {
+      if (!window.google || !gsiDiv.current) return;
+      gsiDiv.current.innerHTML = "";
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (r: { credential: string }) => handleGoogleRef.current(r.credential),
+      });
+      window.google.accounts.id.renderButton(gsiDiv.current, { theme: "outline", size: "large" });
+    };
+    if (!googleClientId || !gsiDiv.current) return;
+    if (window.google) {
+      render();
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = render;
+    document.head.appendChild(s);
+  }, [googleClientId]);
+
+  function persistSession(t: string, tenant: string, roleName: string) {
+    setToken(t); setTenantId(tenant); setRole(roleName);
+    save("ragbot.token", t); save("ragbot.tenant", tenant); save("ragbot.role", roleName);
+    save("ragbot.apiBase", apiBase);
+  }
+
+  async function handleGoogle(credential: string) {
     try {
-      const r = await fn();
-      setOut(`${label}: ${JSON.stringify(r)}`);
+      setBusy("google");
+      const r = await createClient(apiBase, credential).authGoogle(credential);
+      persistSession(credential, r.tenantId, r.role);
+      setNotice({
+        kind: "ok",
+        text: r.status === "pending" ? `Signed in. Service request pending (request ${r.requestId}).` : `Signed in as ${r.role}.`,
+      });
     } catch (e) {
-      setOut(`${label} FAILED: ${e instanceof Error ? `${(e as { status?: number }).status ?? ""} ${e.message}` : e}`);
+      setNotice({ kind: "err", text: `Google sign-in failed: ${e instanceof Error ? e.message : e}` });
+    } finally {
+      setBusy(null);
     }
   }
 
+  function signOut() {
+    setToken(""); setTenantId(""); setRole("");
+    try { localStorage.removeItem("ragbot.token"); localStorage.removeItem("ragbot.tenant"); localStorage.removeItem("ragbot.role"); } catch { /* ignore */ }
+    setNotice({ kind: "ok", text: "Signed out (this browser only)." });
+  }
+
+  async function run(label: string, fn: () => Promise<unknown>): Promise<unknown> {
+    setBusy(label); setNotice(null);
+    try {
+      const r = await fn();
+      setNotice({ kind: "ok", text: `${label}: ok` });
+      return r;
+    } catch (e) {
+      const msg = e instanceof ApiError ? `${e.code} (HTTP ${e.status})` : String(e);
+      setNotice({ kind: "err", text: `${label} FAILED: ${msg}` });
+      return undefined;
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "dashboard", label: "Dashboard" },
+    { id: "service", label: "Service" },
+    { id: "knowledge", label: "Knowledge" },
+    { id: "faqs", label: "FAQs" },
+    { id: "origins", label: "Origins" },
+    { id: "team", label: "Team" },
+    { id: "subscription", label: "Subscription" },
+    { id: "unanswered", label: "Unanswered" },
+    { id: "install", label: "Install" },
+  ];
+
   return (
-    <div style={{ fontFamily: "system-ui", maxWidth: 860, margin: "0 auto", padding: 16 }}>
-      <h1>RAGbot Client Portal</h1>
-      <p style={{ color: "#555" }}>
-        Local dev: paste a <code>test-client:&lt;tenant-uuid&gt;:owner</code> token. Staging: Google sign-in
-        supplies this automatically.
-      </p>
-      <label>
-        API base <input value={apiBase} onChange={(e) => setApiBase(e.target.value)} size={32} />
-      </label>{" "}
-      <label>
-        Token <input value={token} onChange={(e) => setToken(e.target.value)} size={48} placeholder="Bearer test-client:..." />
-      </label>
-      <nav style={{ margin: "12px 0", display: "flex", gap: 8 }}>
-        {["request", "knowledge", "faqs", "origins", "subscription", "unanswered"].map((t) => (
-          <button key={t} onClick={() => setTab(t)} disabled={!api} style={{ fontWeight: tab === t ? "bold" : undefined }}>
-            {t}
-          </button>
+    <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh" }}>
+      <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+        <strong>RAGbot Client Portal</strong>
+        <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        {tenantId ? (
+          <span style={{ fontSize: 13 }}>Tenant <code>{tenantId.slice(0, 8)}…</code> · {role} <button onClick={signOut}>Sign out</button></span>
+        ) : (
+          <span style={{ fontSize: 13, color: "#fbbf24" }}>Not signed in</span>
+        )}
+      </header>
+      <div style={{ display: "flex", maxWidth: 1080, margin: "0 auto" }}>
+        <nav style={{ width: 170, padding: "16px 8px 16px 20px", display: "flex", flexDirection: "column", gap: 4 }}>
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              disabled={t.id !== "service" && !api}
+              style={{
+                textAlign: "left", padding: "8px 12px", borderRadius: 8, cursor: "pointer",
+                border: tab === t.id ? "1px solid #1d4ed8" : "1px solid transparent",
+                background: tab === t.id ? "#dbeafe" : "transparent", fontWeight: tab === t.id ? 700 : 400,
+              }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </nav>
+        <main style={{ flex: 1, padding: 20 }}>
+          {notice && (
+            <p style={{ background: notice.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>
+              {busy ? "Working… " : ""}{notice.text}
+            </p>
+          )}
+          {tab === "dashboard" && <Dashboard api={api} tenantId={tenantId} botId={botId} setBotId={setBotId} setTab={setTab} />}
+          {tab === "service" && <ServiceTab api={api} tenantId={tenantId} botId={botId} setBotId={setBotId} run={run} />}
+          {tab === "knowledge" && <KnowledgeTab api={api} botId={botId} run={run} />}
+          {tab === "faqs" && <FaqsTab api={api} botId={botId} run={run} />}
+          {tab === "origins" && <OriginsTab api={api} botId={botId} run={run} />}
+          {tab === "team" && <TeamTab api={api} run={run} />}
+          {tab === "subscription" && <SubscriptionTab api={api} botId={botId} run={run} />}
+          {tab === "unanswered" && <UnansweredTab api={api} botId={botId} run={run} />}
+          {tab === "install" && <InstallTab apiBase={apiBase} />}
+        </main>
+      </div>
+      {!token && (
+        <section style={{ maxWidth: 1080, margin: "0 auto", padding: "0 20px 32px" }}>
+          <h3>Sign in</h3>
+          <label>Google client ID (from Google Cloud Console → Credentials){" "}
+            <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" />
+          </label>
+          <div ref={gsiDiv} style={{ marginTop: 8 }} />
+          <details style={{ marginTop: 8 }}>
+            <summary>Or paste a token (local dev / testing)</summary>
+            <TestTokenBox onUse={(t) => { setToken(t); save("ragbot.token", t); setNotice({ kind: "ok", text: "Test token set. Open the Service tab to request, or Dashboard to load your bots." }); }} />
+          </details>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function useAsync<T>(fn: () => Promise<T>, deps: unknown[]): { data: T | null; refresh: () => void } {
+  const [data, setData] = useState<T | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    fn().then((r) => { if (live) setData(r); }).catch(() => { if (live) setData(null); });
+    return () => { live = false; };
+  }, [tick, ...deps]);
+  return { data, refresh: () => setTick((t) => t + 1) };
+}
+
+function Card({ children }: { children: React.ReactNode }) {
+  return <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 12, padding: 16, marginBottom: 12 }}>{children}</div>;
+}
+
+function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
+  api: ReturnType<typeof createClient> | null; tenantId: string; botId: string;
+  setBotId: (b: string) => void; setTab: (t: "service" | "knowledge" | "faqs" | "origins" | "subscription" | "unanswered" | "install") => void;
+}) {
+  const { data: bots } = useAsync(() => (api ? api.bots().then((r) => r.bots) : Promise.resolve([])), [api]);
+  const selected = (bots ?? []).find((b) => b.botId === botId) ?? (bots ?? [])[0];
+  useEffect(() => { if (selected && selected.botId !== botId) setBotId(selected.botId); }, [selected, botId, setBotId]);
+  const { data: sub } = useAsync(
+    () => (api && selected ? api.subscription(selected.botId).then((r) => r.subscription).catch(() => null) : Promise.resolve(null)),
+    [api, selected?.botId],
+  );
+  const { data: unanswered } = useAsync(
+    () => (api && selected ? api.unanswered(selected.botId).then((r) => r.unanswered).catch(() => []) : Promise.resolve([])),
+    [api, selected?.botId],
+  );
+  if (!api) return <Card><p>Sign in to see your bots.</p></Card>;
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Dashboard</h2>
+      {(bots ?? []).length === 0 && (
+        <Card>
+          <p>No bots yet. <button onClick={() => setTab("service")}>Request a service</button> — approval creates your first bot.</p>
+        </Card>
+      )}
+      {(bots ?? []).map((b) => (
+        <Card key={b.botId}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <strong>{b.publicWidgetId}</strong> <Badge value={b.status} />
+            <button onClick={() => setBotId(b.botId)} disabled={botId === b.botId}>{botId === b.botId ? "Selected" : "Select"}</button>
+            <code style={{ fontSize: 12 }}>{b.botId}</code>
+          </div>
+        </Card>
+      ))}
+      {selected && (
+        <Card>
+          <h3 style={{ marginTop: 0 }}>At a glance</h3>
+          <p>Plan: <strong>{sub?.plan ?? "—"}</strong> · Status: {sub ? <Badge value={sub.status} /> : "—"} · Renews/ends: {sub?.endAt ? new Date(sub.endAt).toLocaleDateString() : "—"}</p>
+          <p>Unanswered questions waiting for review: <strong>{unanswered?.length ?? 0}</strong></p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button onClick={() => setTab("knowledge")}>Add knowledge</button>
+            <button onClick={() => setTab("faqs")}>Review FAQs</button>
+            <button onClick={() => setTab("unanswered")}>Review unanswered</button>
+            <button onClick={() => setTab("install")}>Install snippet</button>
+          </div>
+        </Card>
+      )}
+      {tenantId && <p style={{ color: "#64748b", fontSize: 12 }}>Tenant {tenantId}</p>}
+    </div>
+  );
+}
+
+function ServiceTab({ api, tenantId, botId, setBotId, run }: {
+  api: ReturnType<typeof createClient> | null; tenantId: string; botId: string;
+  setBotId: (b: string) => void; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [email, setEmail] = useState("owner@example.com");
+  const [requestId, setRequestId] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Service request</h2>
+      <Card>
+        <p>Approval is manual: submit, and the provider provisions your bot (usually with an invoice outside this system).</p>
+        <label>Email <input value={email} onChange={(e) => setEmail(e.target.value)} /></label>{" "}
+        <button
+          disabled={!api}
+          onClick={() => run("request", async () => {
+            const r = await api!.createRequest(
+              { ...NULLS, primaryEmail: email, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() },
+              { intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null },
+            );
+            setRequestId(r.requestId);
+            return r;
+          })}
+        >Submit request</button>
+      </Card>
+      <Card>
+        <label>Request ID <input value={requestId} onChange={(e) => setRequestId(e.target.value)} size={40} placeholder="paste after submit" /></label>{" "}
+        <button
+          disabled={!api || !requestId}
+          onClick={() => run("status", async () => {
+            const r = await api!.getRequest(requestId);
+            setStatus(r.request.status);
+            return r.request;
+          })}
+        >Check status</button>
+        {status && <p>Status: <Badge value={status} good={["approved"]} /></p>}
+        <p>Bot ID <input value={botId} onChange={(e) => setBotId(e.target.value)} size={40} placeholder="paste from approval" /></p>
+      </Card>
+      {tenantId && <p style={{ color: "#64748b", fontSize: 12 }}>Signed in as tenant {tenantId.slice(0, 8)}…</p>}
+    </div>
+  );
+}
+
+function KnowledgeTab({ api, botId, run }: {
+  api: ReturnType<typeof createClient> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [key, setKey] = useState("welcome");
+  const [text, setText] = useState("Our refund policy allows returns within 30 days.");
+  const [url, setUrl] = useState("");
+  const [jobs, setJobs] = useState<{ id: string; status: string }[]>([]);
+  async function ingest(source: "text" | "url", content: string) {
+    const r = (await run("ingest", () =>
+      api!.ingest(botId, key || "doc", { source, content, contentType: null }),
+    )) as unknown as { job: { jobId: string; status: string } } | undefined;
+    if (r) setJobs((j) => [{ id: r.job.jobId, status: r.job.status }, ...j].slice(0, 10));
+  }
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Knowledge</h2>
+      <Card>
+        <p>Text, website URLs, or PDF bytes. Ingestion is validated, chunked, embedded and <em>atomically activated</em> — failures never replace live knowledge.</p>
+        <label>Key (stable name per item; re-ingesting the same key replaces it atomically) <input value={key} onChange={(e) => setKey(e.target.value)} /></label>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Direct text</h3>
+        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} cols={70} />
+        <br /><br />
+        <button disabled={!api || !botId} onClick={() => ingest("text", text)}>Ingest text</button>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Website URL (SSRF-guarded fetch)</h3>
+        <input value={url} onChange={(e) => setUrl(e.target.value)} size={60} placeholder="https://example.com/docs" />{" "}
+        <button disabled={!api || !botId || !url} onClick={() => ingest("url", url)}>Ingest URL</button>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Recent jobs</h3>
+        {jobs.length === 0 ? <p style={{ color: "#64748b" }}>No ingests this session yet.</p> : (
+          <ul>{jobs.map((j) => <li key={j.id}><code>{j.id.slice(0, 8)}…</code> — <Badge value={j.status} good={["active"]} /></li>)}</ul>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+function FaqsTab({ api, botId, run }: {
+  api: ReturnType<typeof createClient> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [q, setQ] = useState("");
+  const [a, setA] = useState("");
+  const [contact, setContact] = useState("");
+  const [faqId, setFaqId] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [version, setVersion] = useState<number | null>(null);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>FAQs → public manifest</h2>
+      <Card>
+        <p>Only <em>approved</em> FAQs with recorded public-disclosure consent are published. Nothing auto-publishes.</p>
+        <label>Question<br /><input value={q} onChange={(e) => setQ(e.target.value)} size={60} /></label><br /><br />
+        <label>Answer<br /><textarea value={a} onChange={(e) => setA(e.target.value)} rows={3} cols={60} /></label><br /><br />
+        <label>Contact (optional, shown with the answer)<br /><input value={contact} onChange={(e) => setContact(e.target.value)} size={60} /></label><br /><br />
+        <button
+          disabled={!api || !botId || !q || !a}
+          onClick={() => run("author", async () => {
+            const r = await api!.authorFaq(botId, { q, a, contact: contact || null });
+            setFaqId(r.faq.id); setConfirmed(false);
+            return r.faq;
+          })}
+        >1. Author FAQ (draft)</button>{" "}
+        <label><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} /> I confirm this Q&amp;A is approved for public disclosure</label>{" "}
+        <button
+          disabled={!api || !faqId || !confirmed}
+          onClick={() => run("approve", () => api!.approveFaq(faqId))}
+        >2. Approve</button>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Publish manifest{version !== null && <> (live: v{version})</>}</h3>
+        <p>Publishing snapshots all approved FAQs into a new immutable, signed manifest version.</p>
+        <button
+          disabled={!api || !botId}
+          onClick={() => run("publish", async () => {
+            const r = await api!.publish(botId);
+            setVersion(r.manifest.version);
+            return r.manifest;
+          })}
+        >3. Publish new version</button>
+      </Card>
+    </div>
+  );
+}
+
+function OriginsTab({ api, botId, run }: {
+  api: ReturnType<typeof createClient> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [origin, setOrigin] = useState("example.com");
+  const [list, setList] = useState<string[] | null>(null);
+  async function refresh() {
+    if (!api || !botId) return;
+    const r = (await run("origins", () => api!.origins(botId))) as unknown as { origins: string[] } | undefined;
+    if (r) setList(r.origins);
+  }
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Allowed origins <span style={{ fontWeight: 400, fontSize: 13 }}>(Owner only — the widget answers nowhere else)</span></h2>
+      <Card>
+        <input value={origin} onChange={(e) => setOrigin(e.target.value)} size={40} placeholder="example.com" />{" "}
+        <button disabled={!api || !botId} onClick={() => run("add-origin", () => api!.addOrigin(botId, origin)).then(() => refresh())}>Add</button>{" "}
+        <button disabled={!api || !botId} onClick={refresh}>Refresh list</button>
+        {list && (list.length === 0 ? <p style={{ color: "#64748b" }}>No origins yet — the bot serves nothing until at least one is set.</p> : (
+          <ul>{list.map((o) => <li key={o}><code>{o}</code></li>)}</ul>
         ))}
-      </nav>
+      </Card>
+    </div>
+  );
+}
 
-      {tab === "request" && (
-        <section>
-          <h2>Service request</h2>
-          <label>
-            Email <input value={email} onChange={(e) => setEmail(e.target.value)} />
-          </label>{" "}
-          <button
-            disabled={!api}
-            onClick={() =>
-              run("request", async () => {
-                const r = await api!.createRequest(
-                  { ...NULLS, primaryEmail: email, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() },
-                  { intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null },
-                );
-                setRequestId(r.requestId);
-                return r;
-              })
-            }
-          >
-            Submit request
-          </button>{" "}
-          <button
-            disabled={!api || !requestId}
-            onClick={() => run("status", () => api!.getRequest(requestId))}
-          >
-            Check status
-          </button>
-          <p>Request ID: {requestId || "—"} (approval creates the bot; paste its botId below)</p>
-          <label>
-            Bot ID <input value={botId} onChange={(e) => setBotId(e.target.value)} size={40} />
-          </label>
-        </section>
-      )}
+function TeamTab({ api, run }: {
+  api: ReturnType<typeof createClient> | null;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [email, setEmail] = useState("");
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Team</h2>
+      <Card>
+        <p>Invite a teammate by email. They join as <strong>Member</strong> on first Google sign-in (members can manage knowledge, but never members, origins, or grants — Owner only).</p>
+        <input value={email} onChange={(e) => setEmail(e.target.value)} size={40} placeholder="colleague@company.com" />{" "}
+        <button disabled={!api || !email.includes("@")} onClick={() => run("invite", () => api!.inviteMember(email))}>Invite member</button>
+      </Card>
+    </div>
+  );
+}
 
-      {tab === "knowledge" && (
-        <section>
-          <h2>Knowledge</h2>
-          <label>
-            Key <input value={docKey} onChange={(e) => setDocKey(e.target.value)} />
-          </label>
-          <br />
-          <textarea value={docText} onChange={(e) => setDocText(e.target.value)} rows={4} cols={70} />
-          <br />
-          <button
-            disabled={!api || !botId}
-            onClick={() =>
-              run("ingest", () =>
-                api!.ingest(botId, docKey, { source: "text", content: docText, contentType: null }),
-              )
-            }
-          >
-            Ingest text
-          </button>
-        </section>
-      )}
+function SubscriptionTab({ api, botId, run }: {
+  api: ReturnType<typeof createClient> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Subscription</h2>
+      <Card>
+        <p>Billing is manual/offline — the provider records your plan after payment. There is no grace period: service stops at the end date (with 7-day and 1-day email reminders).</p>
+        <button disabled={!api || !botId} onClick={() => run("subscription", async () => {
+          const r = await api!.subscription(botId);
+          setSub(r.subscription);
+          return r.subscription;
+        })}>Check status</button>
+        {sub && (
+          <p>Plan <strong>{sub.plan}</strong> · Status <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p>
+        )}
+      </Card>
+    </div>
+  );
+}
 
-      {tab === "faqs" && (
-        <section>
-          <h2>FAQs → manifest</h2>
-          <label>
-            Q <input value={faqQ} onChange={(e) => setFaqQ(e.target.value)} size={50} />
-          </label>
-          <br />
-          <label>
-            A <input value={faqA} onChange={(e) => setFaqA(e.target.value)} size={50} />
-          </label>
-          <br />
-          <button
-            disabled={!api || !botId}
-            onClick={() =>
-              run("author", async () => {
-                const r = await api!.authorFaq(botId, { q: faqQ, a: faqA, contact: null });
-                setFaqId(r.faq.id);
-                return r;
-              })
-            }
-          >
-            Author FAQ
-          </button>{" "}
-          <button disabled={!api || !faqId} onClick={() => run("approve", () => api!.approveFaq(faqId))}>
-            Approve (public disclosure)
-          </button>{" "}
-          <button disabled={!api || !botId} onClick={() => run("publish", () => api!.publish(botId))}>
-            Publish manifest
-          </button>
-          <p>FAQ ID: {faqId || "—"}</p>
-        </section>
-      )}
+function UnansweredTab({ api, botId, run }: {
+  api: ReturnType<typeof createClient> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [items, setItems] = useState<{ q: string; at: string }[]>([]);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Unanswered questions</h2>
+      <Card>
+        <p>Questions visitors asked that had no approved answer. Review them, then author FAQs for the recurring ones — nothing here is published automatically.</p>
+        <button disabled={!api || !botId} onClick={() => run("unanswered", async () => {
+          const r = await api!.unanswered(botId);
+          setItems(r.unanswered);
+          return `${r.unanswered.length} item(s)`;
+        })}>Refresh</button>
+        {items.length > 0 && (
+          <ul>{items.map((u, i) => <li key={i}>“{u.q}” <span style={{ color: "#64748b", fontSize: 12 }}>{new Date(u.at).toLocaleString()}</span></li>)}</ul>
+        )}
+      </Card>
+    </div>
+  );
+}
 
-      {tab === "origins" && (
-        <section>
-          <h2>Allowed origins</h2>
-          <label>
-            Origin <input value={origin} onChange={(e) => setOrigin(e.target.value)} />
-          </label>{" "}
-          <button disabled={!api || !botId} onClick={() => run("add-origin", () => api!.addOrigin(botId, origin))}>
-            Add (Owner only)
-          </button>{" "}
-          <button disabled={!api || !botId} onClick={() => run("origins", () => api!.origins(botId))}>
-            List
-          </button>
-        </section>
-      )}
+function InstallTab({ apiBase }: { apiBase: string }) {
+  const [cdn, setCdn] = useState("https://cdn.example.com");
+  const [publicId, setPublicId] = useState("");
+  const [copied, setCopied] = useState(false);
+  const snippet = `<script src="${cdn}/v1/widget.js" data-bot="${publicId || "YOUR_PUBLIC_WIDGET_ID"}" data-api="${apiBase}" defer></script>`;
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Install</h2>
+      <Card>
+        <p>Paste this snippet into your website. The bot reaches your visitors only when this page loads the script — removing it removes the bot immediately.</p>
+        <label>Bot public ID (from approval, <code>w_…</code>) <input value={publicId} onChange={(e) => setPublicId(e.target.value)} size={30} /></label><br /><br />
+        <label>CDN base <input value={cdn} onChange={(e) => setCdn(e.target.value)} size={40} /></label>
+        <pre style={{ background: "#0f172a", color: "#e2e8f0", padding: 12, borderRadius: 8, overflowX: "auto" }}>{snippet}</pre>
+        <button onClick={() => { void navigator.clipboard?.writeText(snippet).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
+          {copied ? "Copied!" : "Copy snippet"}
+        </button>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Notes</h3>
+        <ul>
+          <li>The snippet never contains secrets — the public ID is not authentication.</li>
+          <li>The bot serves only your allowlisted origins (Origins tab).</li>
+          <li>Versioning: immutable <code>widget-&lt;version&gt;.js</code> files behind the movable <code>/v1/widget.js</code> channel; roll back by repointing the channel.</li>
+        </ul>
+      </Card>
+    </div>
+  );
+}
 
-      {tab === "subscription" && (
-        <section>
-          <h2>Subscription</h2>
-          <button disabled={!api || !botId} onClick={() => run("subscription", () => api!.subscription(botId))}>
-            View status
-          </button>
-        </section>
-      )}
-
-      {tab === "unanswered" && (
-        <section>
-          <h2>Unanswered questions</h2>
-          <p style={{ color: "#555" }}>Candidates for FAQ approval. Never auto-published.</p>
-          <button disabled={!api || !botId} onClick={() => run("unanswered", () => api!.unanswered(botId))}>
-            Refresh
-          </button>
-        </section>
-      )}
-
-      <h3>Result</h3>
-      <pre style={{ background: "#f3f4f6", padding: 12, whiteSpace: "pre-wrap" }}>{out || "—"}</pre>
+function TestTokenBox({ onUse }: { onUse: (t: string) => void }) {
+  const [v, setV] = useState("");
+  return (
+    <div>
+      <input value={v} onChange={(e) => setV(e.target.value)} size={50} placeholder="Bearer test-client:..." />
+      <button onClick={() => onUse(v.replace(/^Bearer /, ""))} disabled={!v}>Use token</button>
     </div>
   );
 }

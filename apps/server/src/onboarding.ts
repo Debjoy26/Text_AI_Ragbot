@@ -9,7 +9,7 @@ import {
   SubscriptionChange,
 } from "@ragbot/shared";
 import type { EmailSender } from "@ragbot/email";
-import { clientContextFromHeader, providerContextFromHeader } from "./auth.js";
+import { authenticateClient, providerContextFromHeader, verifyGoogleToken } from "./auth.js";
 import { audit } from "./tenant.js";
 import { createStores, provisionBot, type Stores } from "./store.js";
 
@@ -38,7 +38,7 @@ export function registerOnboarding(
   // Client creates account + service request (stays pending until provider review).
   app.post("/c/requests", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const parsed = CreateRequestBody.safeParse(req.body);
       if (!parsed.success) {
         return reply
@@ -70,10 +70,112 @@ export function registerOnboarding(
     }
   });
 
+  // Google sign-in: verifies the ID token, then links (or first-time provisions).
+  // Unknown users get a fresh tenant + pending service request (manual-approval model).
+  app.post("/c/auth/google", async (req, reply) => {
+    try {
+      const body = (req.body ?? {}) as { idToken?: unknown };
+      if (typeof body.idToken !== "string" || !body.idToken) {
+        return reply.status(400).send({ code: "bad_request", message: "idToken required" });
+      }
+      let identity: { sub: string; email: string };
+      try {
+        identity = await verifyGoogleToken(body.idToken);
+      } catch {
+        return reply.status(401).send({ code: "unauthorized", message: "invalid google token" });
+      }
+      const sub = `google:${identity.sub}`;
+      const existing = stores.googleLinks.get(sub);
+      if (existing) {
+        audit(
+          { tenantId: existing.tenantId, actor: `client:${existing.role}`, role: "client" },
+          "auth.google",
+          `account:${existing.tenantId}`,
+        );
+        return { tenantId: existing.tenantId, role: existing.role };
+      }
+      const email = identity.email.toLowerCase();
+      const invited = stores.invites.get(email);
+      const now = new Date().toISOString();
+      if (invited) {
+        stores.invites.delete(email);
+        stores.googleLinks.set(sub, { tenantId: invited.tenantId, role: invited.role });
+        audit(
+          { tenantId: invited.tenantId, actor: `client:${invited.role}`, role: "client" },
+          "auth.google.invite",
+          `account:${invited.tenantId}`,
+        );
+        return { tenantId: invited.tenantId, role: invited.role };
+      }
+      const tenantId = randomUUID();
+      stores.accounts.set(tenantId, {
+        id: randomUUID(),
+        tenantId,
+        profile: {
+          primaryEmail: identity.email,
+          orgName: null,
+          industry: null,
+          websiteUrls: null,
+          country: null,
+          timezone: null,
+          logoUrl: null,
+          brandColor: null,
+          billingName: null,
+          billingEmail: null,
+          billingPhone: null,
+          billingAddress: null,
+          taxNumber: null,
+          contactCard: null,
+          termsVersion: "v1",
+          termsAcceptedAt: now,
+        },
+      });
+      const requestId = randomUUID();
+      stores.requests.set(requestId, {
+        id: requestId,
+        tenantId: tenantId as never,
+        intendedUse: null,
+        expectedTraffic: null,
+        plannedSources: null,
+        requestedPlan: null,
+        status: "pending",
+        createdAt: now,
+        decidedAt: null,
+        decideReason: null,
+      });
+      stores.googleLinks.set(sub, { tenantId, role: "owner" });
+      audit({ tenantId, actor: "client:owner", role: "client" }, "auth.google.signup", `service_request:${requestId}`);
+      return reply.status(201).send({ tenantId, role: "owner", requestId, status: "pending" });
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+    // Owner invites a member by email; the invite binds on their first Google sign-in.
+    // MVP has exactly two roles and invites always grant Member (Owner is never delegated).
+  app.post("/c/members", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (s) => stores.googleLinks.get(s));
+      if (ctx.clientRole !== "owner") {
+        return reply.status(403).send({ code: "forbidden", message: "owner only" });
+      }
+      const body = (req.body ?? {}) as { email?: unknown; role?: unknown };
+      if (typeof body.email !== "string" || !body.email.includes("@")) {
+        return reply.status(400).send({ code: "bad_request", message: "valid email required" });
+      }
+    const role = "member" as const;
+    stores.invites.set(body.email.toLowerCase(), { tenantId: ctx.tenantId as string, role });
+      audit(ctx, "member.invite", `account:${ctx.tenantId}`, body.email);
+      return reply.status(201).send({ email: body.email.toLowerCase(), role });
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
   // Client reads own request only.
   app.get("/c/requests/:id", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const stored = stores.requests.get((req.params as { id: string }).id);
       if (!stored) return reply.status(404).send({ code: "not_found", message: "no such request" });
       if (stored.tenantId !== ctx.tenantId) {
@@ -155,15 +257,74 @@ export function registerOnboarding(
     }
   });
 
+  // Client lists own bots (for dashboard + install snippet).
+  app.get("/c/bots", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (s) => stores.googleLinks.get(s));
+      const bots = [...stores.bots.values()]
+        .filter((b) => b.tenantId === ctx.tenantId)
+        .map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status }));
+      return { bots };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  // Provider lists service requests (optional ?status= filter) with requester email.
+  app.get("/p/requests", async (req, reply) => {
+    try {
+      providerContextFromHeader(req.headers.authorization);
+      const status = (req.query as { status?: string }).status;
+      const items = [...stores.requests.values()]
+        .filter((r) => !status || r.status === status)
+        .map((r) => ({
+          ...r,
+          requesterEmail: stores.accounts.get(r.tenantId as string)?.profile.primaryEmail ?? null,
+        }));
+      return { requests: items };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  // Provider lists all bots with status.
+  app.get("/p/bots", async (req, reply) => {
+    try {
+      providerContextFromHeader(req.headers.authorization);
+      return {
+        bots: [...stores.bots.values()].map((b) => ({
+          botId: b.botId,
+          tenantId: b.tenantId,
+          publicWidgetId: b.publicWidgetId,
+          status: b.status,
+        })),
+      };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
   // Client views own subscription.
   app.get("/c/subscriptions", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const botId = (req.query as { botId?: string }).botId;
       const sub = botId ? stores.subscriptions.get(botId) : undefined;
       if (!sub || sub.tenantId !== ctx.tenantId) {
         return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
       }
+      return { subscription: sub };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  // Provider views + updates subscriptions (reason always required; suspend/revoke need confirm:true).
+  app.get("/p/subscriptions/:botId", async (req, reply) => {
+    try {
+      providerContextFromHeader(req.headers.authorization);
+      const sub = stores.subscriptions.get((req.params as { botId: string }).botId);
+      if (!sub) return reply.status(404).send({ code: "not_found", message: "no such subscription" });
       return { subscription: sub };
     } catch (err) {
       return fail(reply, err);
@@ -202,7 +363,7 @@ export function registerOnboarding(
   // Allowed origins: Client Owner only (post-approval edits logged).
   app.post("/c/bots/:botId/origins", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       if (ctx.clientRole !== "owner") {
         return reply.status(403).send({ code: "forbidden", message: "owner only" });
       }
@@ -226,7 +387,7 @@ export function registerOnboarding(
 
   app.get("/c/bots/:botId/origins", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const bot = stores.bots.get((req.params as { botId: string }).botId);
       if (!bot || bot.tenantId !== ctx.tenantId) {
         return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });

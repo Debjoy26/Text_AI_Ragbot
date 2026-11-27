@@ -8,7 +8,7 @@ import {
   type Manifest,
   type StatusToken,
 } from "@ragbot/shared";
-import { clientContextFromHeader } from "./auth.js";
+import { authenticateClient } from "./auth.js";
 import { audit } from "./tenant.js";
 import type { Stores } from "./store.js";
 
@@ -144,7 +144,7 @@ export function registerManifests(
   // Client authors a Q&A (draft only — never served until approved + published).
   app.post("/c/faqs", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const tenantId = ctx.tenantId as string;
       const body = (req.body ?? {}) as { botId?: unknown; faq?: unknown };
       if (typeof body.botId !== "string") {
@@ -167,7 +167,7 @@ export function registerManifests(
   // Client approves (records public-disclosure confirmation).
   app.post("/c/faqs/:faqId/approve", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const tenantId = ctx.tenantId as string;
       if (FaqApproval.safeParse(req.body).success !== true) {
         return reply.status(400).send({ code: "bad_request", message: "disclosureConfirmed:true required" });
@@ -188,7 +188,7 @@ export function registerManifests(
   // Client publishes a new manifest version (approved FAQs only).
   app.post("/c/manifests/publish", async (req, reply) => {
     try {
-      const ctx = clientContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
       const tenantId = ctx.tenantId as string;
       const botId = (req.body as { botId?: unknown } ?? {}).botId;
       if (typeof botId !== "string") {

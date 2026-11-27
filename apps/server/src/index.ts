@@ -14,8 +14,8 @@ import {
   issueSessionToken,
   originMatches,
   RateLimiter,
-  verifyChallengeStub,
   verifySessionToken,
+  verifyTurnstile,
 } from "./session.js";
 import { IdempotencyCache } from "./idempotency.js";
 import { Breaker } from "./resilience.js";
@@ -129,7 +129,13 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     if (typeof body.publicWidgetId !== "string" || typeof body.origin !== "string") {
       return reply.status(400).send({ code: "bad_request", message: "publicWidgetId and origin required" });
     }
-    if (!verifyChallengeStub(typeof body.challenge === "string" ? body.challenge : undefined)) {
+    // Turnstile: real verification when TURNSTILE_SECRET is set, test-token behavior otherwise
+    // (production always demands the real thing).
+    const challengeOk = await verifyTurnstile(
+      typeof body.challenge === "string" ? body.challenge : undefined,
+      { remoteIp: req.ip },
+    );
+    if (!challengeOk) {
       return reply.status(403).send({ code: "challenge_required", message: "bot check failed" });
     }
     const bot = [...stores.bots.values()].find((b) => b.publicWidgetId === body.publicWidgetId);
@@ -284,6 +290,17 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     return reply.send(body);
   }
+
+  // Provider usage alerts (in-memory ledger; PG-backed at staging).
+  app.get("/p/usage/alerts", async (req, reply) => {
+    try {
+      providerContextFromHeader(req.headers.authorization);
+      return { alerts: app.usage.alerts };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
 
   // P4 provider kill switches. Per-bot kill = suspend + tombstone + purge.
   function requireProvider(req: { headers: { authorization?: string } }) {

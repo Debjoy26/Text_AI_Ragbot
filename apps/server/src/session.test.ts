@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "./index.js";
-import { issueSessionToken, RateLimiter, verifyChallengeStub, verifySessionToken } from "./session.js";
+import { issueSessionToken, RateLimiter, verifySessionToken, verifyTurnstile } from "./session.js";
 
 const TENANT_A = "11111111-1111-1111-1111-111111111111";
 const clientAuth = (t: string, r = "owner") => `Bearer test-client:${t}:${r}`;
@@ -35,10 +35,14 @@ describe("session tokens + rate limiter (unit)", () => {
     const old = issueSessionToken(secret, { botId: "b", origin: "example.com", ttlSec: 1, now: 1000 });
     expect(() => verifySessionToken(secret, old, 1_000_000)).toThrow(/expired/);
   });
-  it("challenge stub only passes test tokens", () => {
-    expect(verifyChallengeStub("test-turnstile-pass")).toBe(true);
-    expect(verifyChallengeStub("real-token")).toBe(false);
-    expect(verifyChallengeStub(undefined)).toBe(false);
+  it("turnstile: test tokens pass locally, real verification otherwise", async () => {
+    expect(await verifyTurnstile("test-turnstile-pass")).toBe(true);
+    expect(await verifyTurnstile("real-token")).toBe(false);
+    expect(await verifyTurnstile(undefined)).toBe(false);
+    const okFetch = (async () => new Response(JSON.stringify({ success: true }), { status: 200 })) as typeof fetch;
+    expect(await verifyTurnstile("real-token", { secret: "s3cr3t", fetchImpl: okFetch })).toBe(true);
+    const badFetch = (async () => new Response(JSON.stringify({ success: false }), { status: 200 })) as typeof fetch;
+    expect(await verifyTurnstile("real-token", { secret: "s3cr3t", fetchImpl: badFetch })).toBe(false);
   });
   it("rate limiter allows burst then 429s with retry-after", () => {
     const limiter = new RateLimiter(2, 60_000);

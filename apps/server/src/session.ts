@@ -58,13 +58,42 @@ export function verifySessionToken(
   return claims;
 }
 
-/** Turnstile stub: test keys only. In production test tokens are refused outright —
- * real Turnstile verification is a staging gate, and the server must never
- * accept a test challenge in prod. */
-export function verifyChallengeStub(token: string | undefined): boolean {
-  if (process.env.NODE_ENV === "production") return false;
+/** Turnstile verification.
+ * - No secret configured (local/staging default): test-token behavior only.
+ * - Secret configured: real Cloudflare siteverify call (10 s timeout).
+ * - Production: test tokens are always refused, with or without a secret. */
+export interface TurnstileDeps {
+  secret?: string;
+  remoteIp?: string;
+  fetchImpl?: typeof fetch;
+}
+
+export async function verifyTurnstile(token: string | undefined, deps: TurnstileDeps = {}): Promise<boolean> {
   if (!token) return false;
-  return token === "test-turnstile-pass";
+  const isProd = process.env.NODE_ENV === "production";
+  if (token === "test-turnstile-pass") return !isProd;
+  const secret = deps.secret ?? process.env.TURNSTILE_SECRET;
+  if (!secret) return false;
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const body = new URLSearchParams({ secret, response: token });
+  if (deps.remoteIp) body.set("remoteip", deps.remoteIp);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  try {
+    const res = await fetchImpl("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { success?: boolean };
+    return data.success === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Normalize an origin/hostname for exact comparison (substring matching is spoofable). */

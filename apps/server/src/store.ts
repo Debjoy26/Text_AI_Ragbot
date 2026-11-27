@@ -11,6 +11,11 @@ import type {
  * PG (migrations 001/002, applied identically everywhere) is the durable store
  * from staging on; behavior + schemas stay identical.
  */
+export interface AccountLink {
+  tenantId: string;
+  role: "owner" | "member";
+}
+
 export interface Stores {
   accounts: Map<string, { id: string; tenantId: string; profile: AccountProfile }>;
   requests: Map<string, StoredServiceRequest>;
@@ -19,6 +24,10 @@ export interface Stores {
   origins: Map<string, Set<string>>;
   /** P4 kill switches: global LLM stop. Per-bot kill = subscription suspend + tombstone. */
   flags: { llmStopped: boolean };
+  /** P5 Google sign-in: google-sub -> tenant link (created at first sign-in). */
+  googleLinks: Map<string, AccountLink>;
+  /** Owner-invited emails (lowercased) awaiting first Google sign-in. */
+  invites: Map<string, AccountLink>;
   /** P4 unanswered queue: candidate Q/A for client review. Never auto-published. */
   unanswered: { tenantId: string; botId: string; q: string; at: string }[];
   /** P8 sent-notice dedupe (`${botId}:7d|1d`). PG outbox owns this at staging. */
@@ -43,6 +52,8 @@ export function createStores(): Stores {
     subscriptions: new Map(),
     origins: new Map(),
     flags: { llmStopped: false },
+    googleLinks: new Map(),
+    invites: new Map(),
     unanswered: [],
     notified: new Set<string>(),
   };

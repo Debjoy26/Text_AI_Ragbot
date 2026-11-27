@@ -202,3 +202,52 @@ describe("P1 onboarding", () => {
     expect(good.json().origins).toContain("example.com");
   });
 });
+
+describe("dashboard lists", () => {
+  it("clients see only their bots; provider sees all requests and bots", async () => {
+    const app = buildApp();
+    const r1 = await createRequest(app, TENANT_A);
+    const r2 = await createRequest(app, TENANT_B);
+    await app.inject({
+      method: "POST",
+      url: `/p/requests/${r1.json().requestId}/approve`,
+      headers: { authorization: PROVIDER },
+      payload: {},
+    });
+
+    const mine = await app.inject({
+      method: "GET",
+      url: "/c/bots",
+      headers: { authorization: clientAuth(TENANT_A) },
+    });
+    expect(mine.statusCode).toBe(200);
+    expect(mine.json().bots).toHaveLength(1);
+    expect(mine.json().bots[0].publicWidgetId).toMatch(/^w_/);
+
+    const other = await app.inject({
+      method: "GET",
+      url: "/c/bots",
+      headers: { authorization: clientAuth(TENANT_B) },
+    });
+    expect(other.json().bots).toHaveLength(0);
+
+    const all = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: PROVIDER } });
+    expect(all.json().requests).toHaveLength(2);
+    expect(all.json().requests[0].requesterEmail).toContain("@");
+
+    const pending = await app.inject({
+      method: "GET",
+      url: "/p/requests?status=pending",
+      headers: { authorization: PROVIDER },
+    });
+    expect(pending.json().requests).toHaveLength(1);
+
+    const bots = await app.inject({ method: "GET", url: "/p/bots", headers: { authorization: PROVIDER } });
+    expect(bots.json().bots).toHaveLength(1);
+
+    // Unauthenticated callers get nothing.
+    expect((await app.inject({ method: "GET", url: "/c/bots" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/p/bots" })).statusCode).toBe(401);
+    void r2;
+  });
+});
