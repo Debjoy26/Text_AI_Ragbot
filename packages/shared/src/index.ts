@@ -283,6 +283,32 @@ export const BotContact = z.object({
 });
 export type BotContact = z.infer<typeof BotContact>;
 
+// Provider access grants: the client explicitly permits the provider to SEE
+// (view) or SEE + CHANGE (manage) their dashboard data. Missing/expired/
+// revoked grants fail closed. Manage implies view.
+export const GrantScope = z.enum(["view", "manage"]);
+export type GrantScope = z.infer<typeof GrantScope>;
+
+export const GrantCreate = z.object({
+  scope: GrantScope,
+  /** Days from now (1–90). */
+  daysValid: z.number().int().min(1).max(90),
+  reason: z.string().min(1).max(500),
+});
+export type GrantCreate = z.infer<typeof GrantCreate>;
+
+export const GrantRecord = z.object({
+  id: z.string().min(1),
+  tenantId: TenantId,
+  scope: GrantScope,
+  expiresAt: z.string().datetime(),
+  revokedAt: z.string().datetime().nullable(),
+  reason: z.string().nullable(),
+  createdAt: z.string().datetime(),
+  active: z.boolean(),
+});
+export type GrantRecord = z.infer<typeof GrantRecord>;
+
 // ---- Per-tenant Gemini key contracts (platform | managed | byok) ----
 
 /**

@@ -3,6 +3,7 @@ import {
   AccountProfile,
   assertHistoryEndsWithUser,
   BotContact,
+  GrantCreate,
   CHUNK_OVERLAP_CHARS,
   CHUNK_SIZE_CHARS,
   ChatRequest,
@@ -179,5 +180,14 @@ describe("tenant key contracts", () => {
     expect(BotContact.safeParse({ contact: "" }).success).toBe(false);
     expect(BotContact.safeParse({ contact: "x".repeat(201) }).success).toBe(false);
     expect(BotContact.safeParse({}).success).toBe(false);
+  });
+
+  it("validates provider access grants", () => {
+    expect(GrantCreate.safeParse({ scope: "view", daysValid: 7, reason: "support" }).success).toBe(true);
+    expect(GrantCreate.safeParse({ scope: "manage", daysValid: 90, reason: "onboarding" }).success).toBe(true);
+    expect(GrantCreate.safeParse({ scope: "admin", daysValid: 7, reason: "x" }).success).toBe(false);
+    expect(GrantCreate.safeParse({ scope: "view", daysValid: 0, reason: "x" }).success).toBe(false);
+    expect(GrantCreate.safeParse({ scope: "view", daysValid: 91, reason: "x" }).success).toBe(false);
+    expect(GrantCreate.safeParse({ scope: "view", daysValid: 7 }).success).toBe(false);
   });
 });

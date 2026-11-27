@@ -39,6 +39,8 @@ export interface Stores {
   invites: Map<string, AccountLink>;
   /** P4 unanswered queue: candidate Q/A for client review. Never auto-published. */
   unanswered: { tenantId: string; botId: string; q: string; at: string; reason: "no-answer" | "escalation" }[];
+  /** Per-client provider-access grants (view = see, manage = see + change). Memory-only like invites; audit-logged. */
+  grants: Map<string, { id: string; tenantId: string; scope: "view" | "manage"; expiresAt: string; revokedAt: string | null; reason: string | null; createdAt: string }>;
   /** P8 sent-notice dedupe (`${botId}:7d|1d`). PG outbox owns this at staging. */
   notified: Set<string>;
   /** Per-tenant Gemini keys (platform default = absent). Secrets stay ciphertext. */
@@ -68,6 +70,7 @@ export function createStores(): Stores {
     unanswered: [],
     notified: new Set<string>(),
     tenantKeys: new Map(),
+    grants: new Map(),
   };
 }
 

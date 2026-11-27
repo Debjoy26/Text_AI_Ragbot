@@ -9,6 +9,7 @@ import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant
 import { registerOnboarding } from "./onboarding.js";
 import { registerKnowledge } from "./knowledge.js";
 import { registerKeys } from "./keys.js";
+import { registerGrants } from "./grants.js";
 import { registerManifests, type ManifestService } from "./manifest.js";
 import { authenticateProvider } from "./auth.js";
 import {
@@ -76,6 +77,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   registerOnboarding(app, deps.mailer ?? mailer, stores);
   registerKnowledge(app);
   registerKeys(app);
+  registerGrants(app);
   registerManifests(app, stores, env.MANIFEST_SECRET);
   const usage = new UsageLedger();
   let pg: PgContext | undefined;

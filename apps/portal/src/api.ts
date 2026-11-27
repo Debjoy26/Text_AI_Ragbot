@@ -62,6 +62,15 @@ export function createClient(apiBase: string, token: string) {
       method: "DELETE",
       body: JSON.stringify({ confirm: true, reason }),
     }),
+  grants: () =>
+    call<{ grants: { id: string; scope: string; expiresAt: string; revokedAt: string | null; reason: string | null; active: boolean }[] }>(`/c/grants`),
+  createGrant: (scope: "view" | "manage", daysValid: number, reason: string) =>
+    call<{ grant: { id: string } }>(`/c/grants`, {
+      method: "POST",
+      body: JSON.stringify({ scope, daysValid, reason }),
+    }),
+  revokeGrant: (id: string) =>
+    call<{ grant: { active: boolean } }>(`/c/grants/${id}`, { method: "DELETE" }),
   unanswered: (botId: string) =>
     call<{ unanswered: { q: string; at: string; reason: "no-answer" | "escalation" }[] }>(`/c/unanswered?botId=${botId}`),
   setContact: (botId: string, contact: string | null) =>

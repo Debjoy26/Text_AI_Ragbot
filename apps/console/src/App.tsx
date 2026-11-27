@@ -240,9 +240,87 @@ function ClientsTab({ api, run }: {
           <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
             {c.bots.map((b) => <li key={b.botId}><code>{b.publicWidgetId}</code> — <Badge value={b.status} /></li>)}
           </ul>
+          <ClientDetail api={api} tenantId={c.tenantId} bots={c.bots} run={run} />
         </Card>
       ))}
       {items.length === 0 && <Card><p style={{ color: "#64748b" }}>No clients yet — approved requests create client tenants automatically.</p></Card>}
+    </div>
+  );
+}
+
+function ClientDetail({ api, tenantId, bots, run }: {
+  api: ReturnType<typeof createConsole> | null; tenantId: string;
+  bots: { botId: string; publicWidgetId: string; status: string }[];
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [grants, setGrants] = useState<{ scope: string; expiresAt: string; active: boolean }[]>([]);
+  const [content, setContent] = useState<null | Awaited<ReturnType<NonNullable<ReturnType<typeof createConsole>>["clientContent"]>>>(null);
+  const [contact, setContact] = useState("");
+  const [origin, setOrigin] = useState("");
+  const [originBot, setOriginBot] = useState("");
+  async function refresh() {
+    if (!api) return;
+    const g = (await run("client-grants", () => api!.clientGrants(tenantId))) as unknown as { grants: typeof grants } | undefined;
+    if (g) setGrants(g.grants);
+    const c = (await run("client-content", () => api!.clientContent(tenantId))) as unknown as typeof content | undefined;
+    setContent(c ?? null);
+  }
+  if (!open) {
+    return <button disabled={!api} onClick={() => { setOpen(true); void refresh(); }}>Inspect (grant-gated)</button>;
+  }
+  const manage = grants.some((g) => g.active && g.scope === "manage");
+  const canView = content !== null;
+  return (
+    <div style={{ marginTop: 8, borderTop: "1px solid #e2e8f0", paddingTop: 8 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <span style={{ fontSize: 13 }}>Grant: {grants.filter((g) => g.active).map((g) => `${g.scope}→${new Date(g.expiresAt).toLocaleDateString()}`).join(", ") || "none — ask the client to permit access from their portal"}</span>
+        <button onClick={() => { setOpen(false); setContent(null); }}>Close</button>
+        <button disabled={!api} onClick={() => void refresh()}>Reload</button>
+      </div>
+      {!canView && <p style={{ color: "#b45316", fontSize: 13 }}>No active grant — content is hidden until the client permits it.</p>}
+      {canView && content && (
+        <>
+          <h4 style={{ margin: "8px 0 4px" }}>Knowledge</h4>
+          {content.documents.length === 0 && <p style={{ color: "#64748b", fontSize: 13 }}>No documents.</p>}
+          <ul style={{ fontSize: 13, margin: 0, paddingLeft: 20 }}>
+            {content.documents.map((d, i) => <li key={i}><code>{d.key}</code> ({d.source}, {d.status})<br /><span style={{ color: "#64748b" }}>{d.excerpt.slice(0, 200)}{d.excerpt.length > 200 ? "…" : ""}</span></li>)}
+          </ul>
+          <h4 style={{ margin: "8px 0 4px" }}>FAQs</h4>
+          {content.faqs.length === 0 && <p style={{ color: "#64748b", fontSize: 13 }}>No FAQs.</p>}
+          <ul style={{ fontSize: 13, margin: 0, paddingLeft: 20 }}>
+            {content.faqs.map((f) => <li key={f.id}>Q: {f.q}<br />A: {f.a} <Badge value={f.status} good={["approved"]} /></li>)}
+          </ul>
+          <h4 style={{ margin: "8px 0 4px" }}>Unanswered</h4>
+          {content.unanswered.length === 0 ? <p style={{ color: "#64748b", fontSize: 13 }}>None.</p> : (
+            <ul style={{ fontSize: 13, margin: 0, paddingLeft: 20 }}>
+              {content.unanswered.map((u, i) => <li key={i}>“{u.q}” {u.reason === "escalation" && <strong style={{ color: "#b45316" }}>· escalated</strong>}</li>)}
+            </ul>
+          )}
+          <h4 style={{ margin: "8px 0 4px" }}>Handoff contacts + keys</h4>
+          <ul style={{ fontSize: 13, margin: 0, paddingLeft: 20 }}>
+            {content.bots.map((b) => <li key={b.botId}><code>{b.publicWidgetId}</code> — contact: <strong>{b.contact ?? "not set"}</strong></li>)}
+          </ul>
+          <ul style={{ fontSize: 13, margin: 0, paddingLeft: 20 }}>
+            {content.keys.map((k, i) => <li key={i}>key: {k.mode}{k.fingerprint ? ` (${k.fingerprint})` : ""}</li>)}
+          </ul>
+          {manage && bots.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <h4 style={{ margin: "8px 0 4px" }}>Act on their behalf (manage grant — audit-logged)</h4>
+              <input value={contact} onChange={(e) => setContact(e.target.value)} size={40} placeholder="handoff contact" />{" "}
+              <button disabled={!api || !contact} onClick={() => run("delegated-contact", () => api!.setClientContact(tenantId, bots[0].botId, contact)).then(() => { setContact(""); void refresh(); })}>Set handoff contact</button>
+              <div style={{ marginTop: 4 }}>
+                <input value={origin} onChange={(e) => setOrigin(e.target.value)} size={30} placeholder="example.com" />{" "}
+                <select value={originBot} onChange={(e) => setOriginBot(e.target.value)}>
+                  <option value="">bot…</option>
+                  {bots.map((b) => <option key={b.botId} value={b.botId}>{b.publicWidgetId}</option>)}
+                </select>{" "}
+                <button disabled={!api || !origin || !originBot} onClick={() => run("delegated-origin", () => api!.addClientOrigin(tenantId, originBot, origin)).then(() => { setOrigin(""); void refresh(); })}>Allow origin</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

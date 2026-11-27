@@ -28,7 +28,7 @@
 
 ## 5. Users access only their own data (superadmin model) — Pass (design decided)
 
-- **Recommendation (adopted): superadmin does NOT get automatic content access.** Provider staff see read-only *metadata* by default; private documents/conversations require an explicit, scoped, time-limited, revocable, audit-logged client grant (`grants` table, migration `002`).
+- **Recommendation (adopted): superadmin does NOT get automatic content access.** Provider staff see read-only *metadata* by default; private documents/conversations require an explicit, scoped, time-limited, revocable, audit-logged client grant (`grants` table, migration `002`). Implemented 27 Nov 2026 (`grants.ts`, `GET /p/clients/:tenantId/content|contact|origins`): view = see content, manage = see + edit contact/origins; client grants/revokes from the portal, expiry + revocation enforced server-side, tested incl. cross-tenant denial.
 - Enforcement: app predicates (server-derived `tenant_id`, fail closed) + RLS (`SET LOCAL` on the session pooler). Proven by cross-tenant tests on API, vector search, storage paths, manifest paths, and suspended-tenant replay (`TESTING_STRATEGY.md` suite 1; `rag.test.ts`, `knowledge.test.ts`, `manifest.test.ts`).
 - Gaps to close at staging: PG-as-read-model swap + live-RLS verification (memory is the read model locally by explicit transitional design).
 

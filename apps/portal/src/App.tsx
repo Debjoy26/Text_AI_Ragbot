@@ -446,7 +446,52 @@ function TeamTab({ api, run }: {
         <input value={email} onChange={(e) => setEmail(e.target.value)} size={40} placeholder="colleague@company.com" />{" "}
         <button disabled={!api || !email.includes("@")} onClick={() => run("invite", () => api!.inviteMember(email))}>Invite member</button>
       </Card>
+      <ProviderAccessCard api={api} run={run} />
     </div>
+  );
+}
+
+function ProviderAccessCard({ api, run }: {
+  api: ReturnType<typeof createClient> | null;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [grants, setGrants] = useState<{ id: string; scope: string; expiresAt: string; revokedAt: string | null; reason: string | null; active: boolean }[]>([]);
+  const [scope, setScope] = useState<"view" | "manage">("view");
+  const [days, setDays] = useState("7");
+  const [reason, setReason] = useState("");
+  async function refresh() {
+    if (!api) return;
+    const r = (await run("grants", () => api!.grants())) as unknown as { grants: typeof grants } | undefined;
+    if (r) setGrants(r.grants);
+  }
+  useEffect(() => { void refresh(); }, [api]);
+  if (!api) return null;
+  return (
+    <Card>
+      <h3 style={{ marginTop: 0 }}>Provider access</h3>
+      <p style={{ color: "#64748b", fontSize: 13 }}>
+        Let the provider see your dashboard to help you. <strong>View</strong> = sees knowledge, FAQs, unanswered, contacts.{" "}
+        <strong>Manage</strong> = also edits handoff contact + origins on your behalf. Nothing else is ever delegated —
+        approvals, suspensions and billing stay provider-side regardless. Expires automatically; revoke anytime.
+      </p>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+        <label><input type="radio" checked={scope === "view"} onChange={() => setScope("view")} /> view</label>
+        <label><input type="radio" checked={scope === "manage"} onChange={() => setScope("manage")} /> manage</label>
+        <label>days <input value={days} onChange={(e) => setDays(e.target.value)} size={4} placeholder="7" /></label>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} size={36} placeholder="reason (audit-logged)" />
+        <button disabled={!reason || !Number.isInteger(Number(days)) || Number(days) < 1} onClick={() => run("grant", () => api!.createGrant(scope, Number(days), reason)).then(() => { setReason(""); void refresh(); })}>Permit</button>
+      </div>
+      {grants.length > 0 && (
+        <ul style={{ fontSize: 13, marginBottom: 0, paddingLeft: 20 }}>
+          {grants.map((g) => (
+            <li key={g.id}>
+              <strong>{g.scope}</strong> → {new Date(g.expiresAt).toLocaleDateString()} · {g.active ? "active" : "ended"} · {g.reason}{" "}
+              {g.active && <button onClick={() => run("revoke-grant", () => api!.revokeGrant(g.id)).then(() => void refresh())}>Revoke</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 

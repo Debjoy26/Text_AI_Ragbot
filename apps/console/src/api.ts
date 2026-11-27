@@ -47,6 +47,20 @@ export function createConsole(apiBase: string, token: string) {
     call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/p/bots`),
   clients: () =>
     call<{ clients: { tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[] }>(`/p/clients`),
+  clientGrants: (tenantId: string) =>
+    call<{ grants: { id: string; scope: string; expiresAt: string; revokedAt: string | null; active: boolean }[] }>(`/p/clients/${tenantId}/grants`),
+  clientContent: (tenantId: string) =>
+    call<{ tenantId: string; email: string | null; bots: { botId: string; publicWidgetId: string; status: string; contact: string | null }[]; origins: { botId: string; origins: string[] }[]; documents: { key: string; botId: string; source: string; status: string; version: number; excerpt: string }[]; faqs: { id: string; botId: string; q: string; a: string; status: string }[]; unanswered: { q: string; at: string; reason: string }[]; keys: { mode: string; fingerprint: string | null }[] }>(`/p/clients/${tenantId}/content`),
+  setClientContact: (tenantId: string, botId: string, contact: string | null) =>
+    call<{ botId: string; contact: string | null }>(`/p/clients/${tenantId}/contact`, {
+      method: "POST",
+      body: JSON.stringify({ botId, contact }),
+    }),
+  addClientOrigin: (tenantId: string, botId: string, origin: string) =>
+    call<{ origins: string[] }>(`/p/clients/${tenantId}/origins`, {
+      method: "POST",
+      body: JSON.stringify({ botId, origin }),
+    }),
   alerts: () =>
     call<{ alerts: { tenantId: string; botId: string; level: number; at: string }[] }>(`/p/usage/alerts`),
   keyStatus: (botId: string) =>

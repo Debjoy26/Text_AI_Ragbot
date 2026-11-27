@@ -36,6 +36,11 @@ loading → ready ⇄ expanded/minimized; error (retry), offline (queue nothing,
 - The server studies the session conversation: explicit handoff requests ("human", "call me", "urgent", …) hand off immediately; frustration language and repeated no-answers accumulate a per-session score — score ≥ 2 hands off; a grounded answer resets the score.
 - Handoff replies name the client's configured contact (`POST /c/bots/:botId/contact`, owner-only; `null` ⇒ generic "contact the site owner" message). The contact is client-published info, shown to visitors only inside the handoff. No model call, no budget consumed, citations empty. Escalations land in the unanswered queue with `reason: escalation` for client review.
 
+## 5b. Severity handoff (human hand-over)
+
+The server studies the session conversation. An explicit handoff request hands off immediately; frustration language and repeated no-answers accumulate a per-session score (threshold 2); a grounded answer resets it.
+A handoff reply names the client-configured per-bot contact, e.g. a name, email, or phone number set by the client in the portal, and is logged to the unanswered queue with an escalation flag for client review.
+Handoff replies spend no budget and carry no citations. Without a configured contact the message falls back to a generic ask-the-site-owner note. The contact is client-published info shown to visitors only inside the handoff.
 ## 6. Privacy notice points
 
 Pre-engagement loads (bundle + manifest) expose visitor IP to CDN — notice: "Loading the chat icon may share your IP with our CDN." Post-engagement (open/chat) adds API + Turnstile — notice + minimal consent before first message. Turnstile named as subprocessor. No conversation text persisted in browser storage without explicit justification (default: none).
