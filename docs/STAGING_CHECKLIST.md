@@ -19,6 +19,7 @@
 | 5 | Provider allowlist emails for Cloudflare Access | Cloudflare Zero Trust | Access policy |
 | 6 | `SMOKE_CLIENT_TOKEN` (uuid you generate) + `SMOKE_PROVIDER_TOKEN` | You mint locally | Your shell only, for the smoke run |
 | 7 | `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD` (+ optional `ACCESS_ALLOWLIST` staff emails) | Cloudflare Zero Trust (Access application AUD tag) | Render api env |
+| 8 | `PROVIDER_GOOGLE_ALLOWLIST` (staff Gmails, comma-separated — no custom domain needed) | You define (1–3 staff) | Render api env |
 
 ## 2. Order of operations
 

@@ -1,5 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, createConsole } from "./api.js";
+
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize(opts: { client_id: string; callback: (r: { credential: string }) => void }): void;
+          renderButton(el: HTMLElement, opts: Record<string, unknown>): void;
+        };
+      };
+    };
+  }
+}
 
 function Badge({ value, good = ["active"], bad = ["suspended", "revoked", "expired"] }: { value: string; good?: string[]; bad?: string[] }) {
   const color = good.includes(value) ? "#15803d" : bad.includes(value) ? "#b91c1c" : "#a16207";
@@ -14,6 +27,7 @@ function Card({ children }: { children: React.ReactNode }) {
 export default function App() {
   const [apiBase, setApiBase] = useState("http://localhost:3000");
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
+  const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? ""; } catch { return ""; } });
   const [tab, setTab] = useState<"queue" | "bots" | "alerts" | "kill">("queue");
   const [out, setOut] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -27,6 +41,39 @@ export default function App() {
   function saveToken(t: string) {
     setToken(t);
     try { localStorage.setItem("ragbot.consoleToken", t); } catch { /* ignore */ }
+  }
+
+  const gsiDiv = useRef<HTMLDivElement | null>(null);
+  const handleGoogleRef = useRef<(credential: string) => void>(() => {});
+  handleGoogleRef.current = (credential: string) => {
+    saveToken(credential);
+    setOut({ kind: "ok", text: "Signed in with Google (staff only)." });
+  };
+  useEffect(() => {
+    const render = () => {
+      if (!window.google || !gsiDiv.current) return;
+      gsiDiv.current.innerHTML = "";
+      window.google.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: (r: { credential: string }) => handleGoogleRef.current(r.credential),
+      });
+      window.google.accounts.id.renderButton(gsiDiv.current, { theme: "outline", size: "large" });
+    };
+    if (!googleClientId || !gsiDiv.current) return;
+    if (window.google) {
+      render();
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.onload = render;
+    document.head.appendChild(s);
+  }, [googleClientId]);
+
+  function signOut() {
+    saveToken("");
+    setOut({ kind: "ok", text: "Signed out (this browser only)." });
   }
 
   async function run(label: string, fn: () => Promise<unknown>, refresh?: () => void): Promise<unknown> {
@@ -51,7 +98,11 @@ export default function App() {
         <strong>RAGbot Provider Console</strong>
         <span style={{ fontSize: 12, color: "#fbbf24" }}>Provider-only · separate identity required in staging/prod</span>
         <label style={{ fontSize: 13 }}>API base <input value={apiBase} onChange={(e) => setApiBase(e.target.value)} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
-        <label style={{ fontSize: 13 }}>Token <input value={token} onChange={(e) => saveToken(e.target.value)} size={24} placeholder="test-provider (local only)" style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
+        {token ? (
+          <span style={{ fontSize: 13 }}>Signed in <button onClick={signOut}>Sign out</button></span>
+        ) : (
+          <span style={{ fontSize: 13, color: "#fbbf24" }}>Not signed in</span>
+        )}
       </header>
       <div style={{ display: "flex", maxWidth: 1080, margin: "0 auto" }}>
         <nav style={{ width: 170, padding: "16px 8px 16px 20px", display: "flex", flexDirection: "column", gap: 4 }}>
@@ -76,7 +127,26 @@ export default function App() {
               {busy ? "Working… " : ""}{out.text}
             </p>
           )}
-          {!api && <Card><p>Enter a provider token above to begin. Local dev: <code>test-provider</code>. Staging/prod: behind Cloudflare Access — never paste real credentials anywhere but the Access gate and this box.</p></Card>}
+          {!api && (
+            <Card>
+              <p>Sign in with a staff Google account (must be on the provider allowlist). Client portal accounts are rejected here by design.</p>
+              <label>Google client ID (same value as the portal){" "}
+                <input
+                  value={googleClientId}
+                  onChange={(e) => { setGoogleClientId(e.target.value); try { localStorage.setItem("ragbot.consoleGoogleClientId", e.target.value); } catch { /* ignore */ } }}
+                  size={50}
+                  placeholder="xxx.apps.googleusercontent.com"
+                />
+              </label>
+              <div ref={gsiDiv} style={{ marginTop: 8 }} />
+              <details style={{ marginTop: 8 }}>
+                <summary>Or paste a token (local dev / testing)</summary>
+                <label>Token{" "}
+                  <input value={token} onChange={(e) => saveToken(e.target.value)} size={48} placeholder="test-provider" />
+                </label>
+              </details>
+            </Card>
+          )}
           {tab === "queue" && <QueueTab api={api} reason={reason} setReason={setReason} run={run} />}
           {tab === "bots" && <BotsTab api={api} reason={reason} setReason={setReason} run={run} />}
           {tab === "alerts" && <AlertsTab api={api} run={run} />}

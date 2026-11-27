@@ -205,9 +205,11 @@ export function __setAccessVerifier(fn: typeof verifyAccessToken): void {
 }
 
 /**
- * Full provider authentication: test token (non-prod only) or Cloudflare
- * Access JWT — via the `cf-access-jwt-assertion` origin header Access adds,
- * or as a Bearer token. Missing Access config fails closed.
+ * Full provider authentication: test token (non-prod only), Cloudflare
+ * Access JWT (when ACCESS_* is configured), or Google staff JWT (when
+ * PROVIDER_GOOGLE_ALLOWLIST is configured). Missing config fails closed.
+ * Portal client identities can never pass: they are Google JWTs for emails
+ * outside the staff allowlist and carry no Access signature.
  */
 export async function authenticateProvider(
   authorization: string | undefined,
@@ -218,12 +220,24 @@ export async function authenticateProvider(
   const raw = accessAssertion ?? (authorization ?? "").replace(/^Bearer /, "");
   const token = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? "";
   if (token.split(".").length !== 3 || !token) deny("unauthorized provider");
-  let identity: AccessIdentity;
+  if (process.env.ACCESS_TEAM_DOMAIN && process.env.ACCESS_AUD) {
+    try {
+      const identity = await verifyAccessToken(token);
+      return { tenantId: null, actor: `provider:${identity.email}`, role: "provider" };
+    } catch {
+      // Fall through to the Google staff path (wrong-issuer tokens land here).
+    }
+  }
+  const staff = parseAccessAllowlist(process.env.PROVIDER_GOOGLE_ALLOWLIST);
+  if (!staff.length) deny("unauthorized provider");
+  let gid: GoogleIdentity;
   try {
-    identity = await verifyAccessToken(token);
+    gid = await verifyGoogleToken(token);
   } catch {
     deny("unauthorized provider");
     throw new Error("unreachable");
   }
-  return { tenantId: null, actor: `provider:${identity.email}`, role: "provider" };
+  const email = gid.email.toLowerCase();
+  if (!staff.includes(email)) deny("not a provider account", 403);
+  return { tenantId: null, actor: `provider:${email}`, role: "provider" };
 }

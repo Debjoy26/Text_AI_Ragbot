@@ -19,6 +19,7 @@ const Env = z.object({
   ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
   ACCESS_AUD: z.string().min(1).optional(),
   ACCESS_ALLOWLIST: z.string().optional(),
+  PROVIDER_GOOGLE_ALLOWLIST: z.string().optional(),
   STORE_BACKEND: z.enum(["memory", "pg"]).default("memory"),
 });
 
