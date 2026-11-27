@@ -36,7 +36,7 @@ function Badge({ value, good = ["active"], bad = ["suspended", "revoked", "expir
 }
 
 export default function App() {
-  const [apiBase, setApiBase] = useState(() => load("ragbot.apiBase", import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000"));
+  const [apiBase] = useState(() => load("ragbot.apiBase", import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000"));
   const [token, setToken] = useState(() => load("ragbot.token", ""));
   const [tenantId, setTenantId] = useState(() => load("ragbot.tenant", ""));
   const [role, setRole] = useState(() => load("ragbot.role", ""));
@@ -131,9 +131,6 @@ export default function App() {
           )}
           <details style={{ marginTop: 12 }}>
             <summary>Connection settings</summary>
-            <label style={{ fontSize: 13 }}>API base<br />
-              <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
-            </label>
             <p style={{ color: "#64748b", fontSize: 13 }}>Google client ID — pre-filled from this site's build. Change only if instructed.</p>
             <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" style={{ width: "100%", boxSizing: "border-box" }} />
           </details>
@@ -162,10 +159,6 @@ export default function App() {
     <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh" }}>
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>RAGbot Client Portal</strong>
-        <details style={{ fontSize: 13 }}>
-          <summary>Connection</summary>
-          <label>API base <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={30} style={{ borderRadius: 6, border: "1px solid #475569", padding: "4px 8px" }} /></label>
-        </details>
         {tenantId ? (
           <span style={{ fontSize: 13 }}>Tenant <code>{tenantId.slice(0, 8)}…</code> · {role} <button onClick={signOut}>Sign out</button></span>
         ) : (
