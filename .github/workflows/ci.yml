@@ -1,0 +1,80 @@
+# CI + staging e2e + production gate.
+# - Every push/PR to main: install (frozen) → secret-scan → lint → typecheck → build → test.
+#   Any failure blocks merge (branch protection requires these checks).
+# - main only: full Playwright e2e against staging (needs SMOKE_* secrets; PRs skip it).
+# - Production is NEVER touched by automation: the promote job requires the
+#   `production` GitHub environment (required reviewers = explicit human approval),
+#   Render prod services keep auto-deploy OFF, and migrations never run in CI —
+#   they are a separate manual step after a backup (see STAGING_CHECKLIST.md).
+# - Dependency audit is advisory: vitest 3 / zod 3 majors are deliberately pinned
+#   (SECURITY_CHECKLIST.md §12); upgrades ship as their own reviewed change.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm secret-scan
+      - run: pnpm -r lint
+      - run: pnpm -r typecheck
+      - run: pnpm -r build
+      - run: pnpm -r test
+      - name: dependency audit (advisory — majors pinned per SECURITY_CHECKLIST §12)
+        run: pnpm audit --audit-level=high
+        continue-on-error: true
+
+  e2e-staging:
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'pull_request')
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: mint smoke client token
+        run: echo "SMOKE_CLIENT_TOKEN=test-client:$(uuidgen):owner" >> "$GITHUB_ENV"
+      - run: pnpm test:e2e
+        env:
+          SMOKE_BASE_URL: ${{ secrets.SMOKE_BASE_URL }}
+          SMOKE_PROVIDER_TOKEN: ${{ secrets.SMOKE_PROVIDER_TOKEN }}
+          SMOKE_ORIGIN: "example.com"
+
+  promote-production:
+    needs: [verify, e2e-staging]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # GitHub environment `production` MUST have required reviewers: this job
+    # pauses for explicit human approval and never runs automation against prod.
+    # The actual prod deploy stays manual (Render dashboard, pinned commit).
+    environment: production
+    steps:
+      - run: echo "Production promotion approved — deploy the pinned commit manually per DEPLOYMENT_AND_OPERATIONS.md, never from a push."

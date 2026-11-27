@@ -10,9 +10,16 @@ GitHub · Supabase · Render · Cloudflare · Google (Gemini key + sign-in) · B
 
 local / staging / prod — separate DB, bucket, auth, secrets, Gemini key each; no real customer data outside prod. `cdn.<domain>` (widget/manifest), `api.<domain>` (visitor API + SSE), `portal.<domain>`, `console.<domain>` (behind Access). `render.yaml` + scripted setup in repo (no paid IaC needed — Blueprints free).
 
-## 3. CI/CD
+## 3. CI/CD — no wrong push reaches production
 
-GitHub Actions: lint + `tsc --noEmit` + Vitest + Playwright + secret scan + dependency audit → auto-deploy staging; **manual approval → prod; migrations = separate reviewed step after backup.** `--frozen-lockfile`, pinned `.nvmrc`/engines, commit `render.yaml` + SQL.
+**Implemented in repo** (`.github/workflows/ci.yml` + `secret-scan.yml`):
+`pnpm install --frozen-lockfile` → secret scan (local patterns + gitleaks) → `pnpm -r lint` → `pnpm -r typecheck` → `pnpm -r build` → `pnpm -r test` (all hard gates) → dependency audit (advisory: vitest 3 / zod 3 majors deliberately pinned per `SECURITY_CHECKLIST.md` §12). `main` pushes then run the full Playwright e2e against staging (needs `SMOKE_*` secrets; PRs skip it). Migrations never run in CI — manual step after a backup, always.
+
+**Owner one-time setup (dashboard — nothing here is code):**
+1. GitHub → repo Settings → Branches → Add rule for `main`: require pull request, require status checks (`ci / verify`, `secret-scan / scan`), block force-pushes and deletions. From then on, red CI cannot merge and history cannot be rewritten.
+2. GitHub → Settings → Environments → `production` → **Required reviewers: yourself** (the `promote-production` job then pauses for your explicit approval on every `main` push; denying/skipping is safe — nothing deploys itself). `staging` environment needs no reviewers.
+3. GitHub → Settings → Secrets → Actions: `SMOKE_BASE_URL` (staging api URL), `SMOKE_PROVIDER_TOKEN` (`test-provider`; the client token is minted fresh per run).
+4. Render: staging services keep **auto-deploy ON** (every green `main` e2e-gates staging); production services get **auto-deploy OFF** (Deploy button on a pinned, smoke-green commit only). Never enable auto-deploy + auto-migrate on anything.
 
 ## 4. Data safety
 
