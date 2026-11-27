@@ -36,7 +36,7 @@ function Badge({ value, good = ["active"], bad = ["suspended", "revoked", "expir
 }
 
 export default function App() {
-  const [apiBase] = useState(() => load("ragbot.apiBase", import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000"));
+  const [apiBase] = useState(() => load("ragbot.apiBase", import.meta.env.VITE_API_BASE_URL ?? "https://text-ai-ragbot.onrender.com"));
   const [token, setToken] = useState(() => load("ragbot.token", ""));
   const [tenantId, setTenantId] = useState(() => load("ragbot.tenant", ""));
   const [role, setRole] = useState(() => load("ragbot.role", ""));

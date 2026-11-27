@@ -27,9 +27,9 @@ function Card({ children }: { children: React.ReactNode }) {
 export default function App() {
   const [apiBase] = useState(() => {
     try {
-      return localStorage.getItem("ragbot.consoleApiBase") ?? import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000";
+      return localStorage.getItem("ragbot.consoleApiBase") ?? import.meta.env.VITE_API_BASE_URL ?? "https://text-ai-ragbot.onrender.com";
     } catch {
-      return import.meta.env.VITE_API_BASE_URL ?? "http://localhost:3000";
+      return import.meta.env.VITE_API_BASE_URL ?? "https://text-ai-ragbot.onrender.com";
     }
   });
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
