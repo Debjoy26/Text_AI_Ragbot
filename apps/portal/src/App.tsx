@@ -211,14 +211,14 @@ export default function App() {
             </p>
           )}
           {tab === "dashboard" && <Dashboard api={api} tenantId={tenantId} botId={botId} setBotId={setBotId} setTab={setTab} />}
-          {tab === "service" && <ServiceTab api={api} tenantId={tenantId} botId={botId} setBotId={setBotId} run={run} />}
-          {tab === "knowledge" && <KnowledgeTab api={api} botId={botId} run={run} />}
-          {tab === "faqs" && <FaqsTab api={api} botId={botId} run={run} />}
-          {tab === "origins" && <OriginsTab api={api} botId={botId} run={run} />}
-          {tab === "team" && <TeamTab api={api} run={run} />}
-          {tab === "subscription" && <SubscriptionTab api={api} botId={botId} run={run} />}
-          {tab === "unanswered" && <UnansweredTab api={api} botId={botId} run={run} />}
-          {tab === "install" && <InstallTab api={api} apiBase={apiBase} botId={botId} />}
+          <div style={{ display: tab === "service" ? undefined : "none" }}><ServiceTab api={api} tenantId={tenantId} botId={botId} setBotId={setBotId} run={run} /></div>
+          <div style={{ display: tab === "knowledge" ? undefined : "none" }}><KnowledgeTab api={api} botId={botId} run={run} /></div>
+          <div style={{ display: tab === "faqs" ? undefined : "none" }}><FaqsTab api={api} botId={botId} run={run} /></div>
+          <div style={{ display: tab === "origins" ? undefined : "none" }}><OriginsTab api={api} botId={botId} run={run} /></div>
+          <div style={{ display: tab === "team" ? undefined : "none" }}><TeamTab api={api} run={run} /></div>
+          <div style={{ display: tab === "subscription" ? undefined : "none" }}><SubscriptionTab api={api} botId={botId} run={run} /></div>
+          <div style={{ display: tab === "unanswered" ? undefined : "none" }}><UnansweredTab api={api} botId={botId} run={run} /></div>
+          <div style={{ display: tab === "install" ? undefined : "none" }}><InstallTab api={api} apiBase={apiBase} botId={botId} /></div>
         </main>
       </div>
     </div>
