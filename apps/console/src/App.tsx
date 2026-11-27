@@ -37,7 +37,7 @@ export default function App() {
     try { localStorage.setItem("ragbot.consoleApiBase", v); } catch { /* ignore */ }
   }
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
-  const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? ""; } catch { return ""; } });
+  const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } catch { return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } });
   const [tab, setTab] = useState<"queue" | "bots" | "alerts" | "kill">("queue");
   const [out, setOut] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -105,6 +105,42 @@ export default function App() {
     } finally {
       setBusy(null);
     }
+  }
+
+  if (!api) {
+    return (
+      <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+        <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 16, padding: 32, maxWidth: 520, width: "100%" }}>
+          <h1 style={{ marginTop: 0 }}>RAGbot Provider Console</h1>
+          <p style={{ color: "#b91c1c", fontWeight: 600 }}>Staff only. Client portal accounts are rejected here by design.</p>
+          <p style={{ color: "#475569" }}>Sign in with your staff Google account to review service requests and operate bots. Every change needs a reason and is audit-logged.</p>
+          <label style={{ fontSize: 13 }}>API base<br />
+            <input value={apiBase} onChange={(e) => saveApiBase(e.target.value)} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
+          </label>
+          <div ref={gsiDiv} style={{ marginTop: 16 }} />
+          {out && (
+            <p style={{ background: out.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>{out.text}</p>
+          )}
+          <details style={{ marginTop: 12 }}>
+            <summary>Google client ID</summary>
+            <p style={{ color: "#64748b", fontSize: 13 }}>Pre-filled from this site's build (same value as the portal). Change only if instructed.</p>
+            <input
+              value={googleClientId}
+              onChange={(e) => { setGoogleClientId(e.target.value); try { localStorage.setItem("ragbot.consoleGoogleClientId", e.target.value); } catch { /* ignore */ } }}
+              size={50}
+              placeholder="xxx.apps.googleusercontent.com"
+              style={{ width: "100%", boxSizing: "border-box" }}
+            />
+          </details>
+          <details style={{ marginTop: 8 }}>
+            <summary>Or paste a token (local dev / testing)</summary>
+            <label>Token{" "}
+              <input value={token} onChange={(e) => saveToken(e.target.value)} size={48} placeholder="test-provider" style={{ width: "100%", boxSizing: "border-box" }} />
+            </label>
+          </details>
+        </div>
+      </div>
+    );
   }
 
   return (

@@ -40,7 +40,7 @@ export default function App() {
   const [token, setToken] = useState(() => load("ragbot.token", ""));
   const [tenantId, setTenantId] = useState(() => load("ragbot.tenant", ""));
   const [role, setRole] = useState(() => load("ragbot.role", ""));
-  const [googleClientId, setGoogleClientId] = useState(() => load("ragbot.googleClientId", ""));
+  const [googleClientId, setGoogleClientId] = useState(() => load("ragbot.googleClientId", import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""));
   const [tab, setTab] = useState<Tab>("dashboard");
   const [botId, setBotId] = useState("");
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -117,6 +117,35 @@ export default function App() {
     }
   }
 
+  if (!token) {
+    return (
+      <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+        <div style={{ background: "#fff", border: "1px solid #e2e8f0", borderRadius: 16, padding: 32, maxWidth: 520, width: "100%" }}>
+          <h1 style={{ marginTop: 0 }}>RAGbot Client Portal</h1>
+          <p style={{ color: "#475569" }}>Sign in to request a chatbot for your website, manage its knowledge, and install the widget. New here? Signing in creates your account and a service request for review.</p>
+          <label style={{ fontSize: 13 }}>API base<br />
+            <input value={apiBase} onChange={(e) => { setApiBase(e.target.value); save("ragbot.apiBase", e.target.value); }} size={40} style={{ borderRadius: 6, border: "1px solid #cbd5e1", padding: "6px 10px", width: "100%", boxSizing: "border-box" }} />
+          </label>
+          <div ref={gsiDiv} style={{ marginTop: 16 }} />
+          {notice && (
+            <p style={{ background: notice.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>
+              {busy ? "Working… " : ""}{notice.text}
+            </p>
+          )}
+          <details style={{ marginTop: 12 }}>
+            <summary>Google client ID</summary>
+            <p style={{ color: "#64748b", fontSize: 13 }}>Pre-filled from this site's build. Change only if instructed.</p>
+            <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" style={{ width: "100%", boxSizing: "border-box" }} />
+          </details>
+          <details style={{ marginTop: 8 }}>
+            <summary>Or paste a token (local dev / testing)</summary>
+            <TestTokenBox onUse={(t) => { setToken(t); save("ragbot.token", t); setNotice({ kind: "ok", text: "Test token set. Open the Service tab to request, or Dashboard to load your bots." }); }} />
+          </details>
+        </div>
+      </div>
+    );
+  }
+
   const tabs: { id: Tab; label: string }[] = [
     { id: "dashboard", label: "Dashboard" },
     { id: "service", label: "Service" },
@@ -174,19 +203,6 @@ export default function App() {
           {tab === "install" && <InstallTab apiBase={apiBase} />}
         </main>
       </div>
-      {!token && (
-        <section style={{ maxWidth: 1080, margin: "0 auto", padding: "0 20px 32px" }}>
-          <h3>Sign in</h3>
-          <label>Google client ID (from Google Cloud Console → Credentials){" "}
-            <input value={googleClientId} onChange={(e) => { setGoogleClientId(e.target.value); save("ragbot.googleClientId", e.target.value); }} size={50} placeholder="xxx.apps.googleusercontent.com" />
-          </label>
-          <div ref={gsiDiv} style={{ marginTop: 8 }} />
-          <details style={{ marginTop: 8 }}>
-            <summary>Or paste a token (local dev / testing)</summary>
-            <TestTokenBox onUse={(t) => { setToken(t); save("ragbot.token", t); setNotice({ kind: "ok", text: "Test token set. Open the Service tab to request, or Dashboard to load your bots." }); }} />
-          </details>
-        </section>
-      )}
     </div>
   );
 }
