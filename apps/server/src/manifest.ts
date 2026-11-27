@@ -226,9 +226,14 @@ export function registerManifests(
   });
 
   // Public: versioned manifest (approved public content only — origin binding cannot protect it).
+  // Accepts the internal bot id or the public widget id (the snippet only knows the latter).
+  function resolveBot(idOrPublic: string) {
+    return stores.bots.get(idOrPublic) ?? [...stores.bots.values()].find((b) => b.publicWidgetId === idOrPublic);
+  }
   app.get("/m/:botId/manifest", async (req, reply) => {
-    const botId = (req.params as { botId: string }).botId;
-    const manifest = service.manifests.get(botId);
+    const bot = resolveBot((req.params as { botId: string }).botId);
+    if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+    const manifest = service.manifests.get(bot.botId);
     if (!manifest) return reply.status(404).send({ code: "not_found", message: "no manifest" });
     reply.header("cache-control", "public, max-age=86400, immutable");
     return manifest;
@@ -236,11 +241,10 @@ export function registerManifests(
 
   // Public: short-lived signed status (authoritative; tiny cache).
   app.get("/m/:botId/status", async (req, reply) => {
-    const botId = (req.params as { botId: string }).botId;
-    const bot = stores.bots.get(botId);
+    const bot = resolveBot((req.params as { botId: string }).botId);
     if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
     reply.header("cache-control", "public, max-age=60");
-    return service.statusToken(botId, bot.tenantId, bot.status);
+    return service.statusToken(bot.botId, bot.tenantId, bot.status);
   });
 
   return service;

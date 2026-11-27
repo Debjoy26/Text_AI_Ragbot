@@ -131,6 +131,36 @@ describe("P3 manifests", () => {
     expect(denied.statusCode).toBe(404);
   });
 
+  it("serves manifest + status by public widget id (what the snippet actually uses)", async () => {
+    const app = buildApp();
+    const { botId, publicWidgetId } = await provisionedBot(app);
+    const headers = { authorization: clientAuth(TENANT_A) };
+    const authored = await app.inject({
+      method: "POST",
+      url: "/c/faqs",
+      headers,
+      payload: { botId, faq: { q: "Refund?", a: "30 days.", contact: null } },
+    });
+    await app.inject({
+      method: "POST",
+      url: `/c/faqs/${authored.json().faq.id}/approve`,
+      headers,
+      payload: { disclosureConfirmed: true },
+    });
+    await app.inject({ method: "POST", url: "/c/manifests/publish", headers, payload: { botId } });
+    // Internal id keeps working.
+    expect((await app.inject({ method: "GET", url: `/m/${botId}/status` })).statusCode).toBe(200);
+    // Public id is what the widget sends — must resolve to the same bot.
+    const pub = await app.inject({ method: "GET", url: `/m/${publicWidgetId}/manifest` });
+    expect(pub.statusCode).toBe(200);
+    expect(pub.json().version).toBe(1);
+    const st = await app.inject({ method: "GET", url: `/m/${publicWidgetId}/status` });
+    expect(st.statusCode).toBe(200);
+    expect(st.json().status).toBe("active");
+    const missing = await app.inject({ method: "GET", url: "/m/w_nonexistent/status" });
+    expect(missing.statusCode).toBe(404);
+  });
+
   it("blocks cross-tenant faq approval", async () => {
     const app = buildApp();
     const { botId } = await provisionedBot(app);

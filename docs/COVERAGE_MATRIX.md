@@ -1,6 +1,6 @@
 # Coverage Matrix — every practice in the audit, status + evidence
 
-**Legend:** Done (implemented + tested) · Partial (implemented with a staging tail, or by-design subset) · Open (staging/launch-gated) · N/A (deliberately not applicable, with reason). Evidence paths are relative to repo root. Re-checked 27 Nov 2026; 164 tests green (server 108, db 26, shared 14, widget 12, llm 3, email 1).
+**Legend:** Done (implemented + tested) · Partial (implemented with a staging tail, or by-design subset) · Open (staging/launch-gated) · N/A (deliberately not applicable, with reason). Evidence paths are relative to repo root. Re-checked 27 Nov 2026; 165 tests green (server 109, db 26, shared 14, widget 12, llm 3, email 1).
 
 ## Identity, auth, sessions
 
@@ -79,7 +79,7 @@
 
 | Item | Status | Evidence / next |
 |---|---|---|
-| Automated testing | Done | 164 tests; `lint/build/typecheck/test` one command; CI workflow (`.github/workflows/ci.yml`) runs secret-scan + lint + typecheck + build + test + advisory audit on every push/PR, e2e vs staging on main, production gate with required reviewers |
+| Automated testing | Done | 165 tests; `lint/build/typecheck/test` one command; CI workflow (`.github/workflows/ci.yml`) runs secret-scan + lint + typecheck + build + test + advisory audit on every push/PR, e2e vs staging on main, production gate with required reviewers |
 | Unit vs integration vs e2e | Done | Unit + Fastify-integration green; Playwright e2e written and PASS vs staging (1 passed, 8.1s) |
 | Load testing | Partial | See Resilience |
 | Debugging | Done | Vitest + structured logs + 30 s per-package timeout for app-booting suites |
