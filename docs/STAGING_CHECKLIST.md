@@ -40,6 +40,7 @@
 ## 3. Go / no-go to production
 
 - [ ] Smoke green on staging, restore rehearsal recorded
+- [ ] Rollback rehearsal recorded (api dashboard-rollback + widget channel repoint, <15 min, smoke green after)
 - [ ] Real Turnstile + Brevo + Access verified (not test tokens)
 - [ ] Playwright e2e PASS vs staging (`tests/e2e/staging.spec.ts`, 1 passed 27 Nov 2026)
 - [ ] Legal review of privacy notice/terms (incl. 2SV clause, DPDP/GDPR notes)

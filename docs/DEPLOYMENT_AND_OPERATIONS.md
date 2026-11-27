@@ -47,15 +47,21 @@ Supabase daily backups 7d (Pro) + pre-launch **restore rehearsal**; PITR $100/mo
 
 ## 6. Rollout & rollback (P10: users never feel a bad release)
 
-**Widget (CDN, zero visitor action):** every build stamps immutable `dist/widget-<semver>.js` + `channel.json`; the snippet loads the movable channel file (`/v1/widget.js`). Roll forward = publish new immutable file, repoint channel, purge single file, watch `channel.json` + error rate. **Roll back = repoint the channel at the previous immutable file + purge** (seconds, no snippet changes, no deploys). Never overwrite an immutable file; never point the channel at an un-smoke-tested bundle (`pnpm smoke` against the versioned file first).
+**Widget (CDN, zero visitor action):** every build stamps immutable `dist/widget-<semver>.js` + `channel.json` + append-only `dist/versions.json` (last 20: version, file, builtAt, commit — the rollback source of truth for "previous good"). The snippet loads the movable channel file (`/v1/widget.js`). Roll forward = publish new immutable file, repoint channel, purge single file, watch `channel.json` + error rate. **Roll back = repoint the channel at the previous immutable file from `versions.json` + purge** (seconds, no snippet changes, no deploys). Never overwrite an immutable file; never point the channel at an un-smoke-tested bundle (`pnpm smoke` against the versioned file first).
 
-**API + worker (Render):** deploys keep the previous build one click away — **roll back = dashboard Rollback** to the last green deploy, then verify `/health` + `x-ragbot-version` header matches fleet-wide (mixed versions during rollout are visible in that header). Secrets stay untouched across rollbacks (rotation is a separate, deliberate act). Graceful shutdown drains pool + server so in-flight chats finish.
+**API + worker (Render):** deploys keep the previous build one click away — **roll back = dashboard Rollback** to the last green deploy, then verify `/health` shows the previous `{version, commit}` and `x-ragbot-version` matches fleet-wide (mixed versions during rollout are visible in that header). Secrets stay untouched across rollbacks (rotation is a separate, deliberate act). Graceful shutdown drains pool + server so in-flight chats finish.
 
 **Portal / console (static):** every deploy is kept — **roll back = dashboard Rollback** to the previous static deploy; no data migration involved.
 
 **Database (the dangerous one):** schema rolls *forward only* — there are no down-migrations by design. Rollback = **restore the pre-change operator dump** (`pnpm backup` output) into the project, then `verify: clean` + `pnpm smoke`. Always `pnpm backup` immediately before `pnpm migrate`; the runner itself is re-runnable and skip-if-applied.
 
 **Release rule:** staging `SMOKE PASS` → promote the exact same artifacts (same widget version file, same Render build) → watch `/health`, `x-ragbot-version`, error rate, and budget alerts for 24 h before calling it done.
+
+**Rollback rehearsal (pre-prod gate, then quarterly):** on staging, (1) record live `/health` `{version, commit}` + `channel.json`; (2) deploy the new build; (3) dashboard-Rollback the api to the previous deploy AND repoint the channel at the previous immutable from `versions.json` + purge; (4) verify `/health` shows the old `{version, commit}`, widget loads the old file, `pnpm smoke` passes; (5) roll forward again. Record below. Target: detect-to-restored < 15 min, zero visitor-visible errors (fail-closed gates cover the window).
+
+| Date | Service | From → to (version/commit) | Downtime observed | Smoke after | By |
+|---|---|---|---|---|---|
+| _pending_ | api + widget | — | — | — | — |
 
 ## 7. Operator burden (monthly)
 

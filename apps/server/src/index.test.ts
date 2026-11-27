@@ -7,6 +7,8 @@ describe("server P0", () => {
     const res = await app.inject({ method: "GET", url: "/health" });
     expect(res.statusCode).toBe(200);
     expect(res.json().model).toBe("gemini-3.5-flash-lite");
+    expect(typeof res.json().version).toBe("string");
+    expect(typeof res.json().commit).toBe("string");
   });
 
   it("rejects chat without a valid session (no LLM call)", async () => {

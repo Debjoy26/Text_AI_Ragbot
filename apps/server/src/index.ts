@@ -110,7 +110,13 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   // instead of cascading into latency and budget burn.
   const llmBreaker = new Breaker(3, 30_000);
 
-  app.get("/health", async () => ({ ok: true, model: env.GEMINI_MODEL }));
+  app.get("/health", async () => ({
+    ok: true,
+    model: env.GEMINI_MODEL,
+    // Build identity: rollback decisions compare these across deploys/fleet.
+    version: process.env.npm_package_version ?? "0.0.0-dev",
+    commit: (process.env.RENDER_GIT_COMMIT ?? process.env.BUILD_COMMIT ?? "dev").slice(0, 12),
+  }));
 
   // Liveness vs readiness: /health is always cheap; /ready also proves the
   // database path in pg mode (load balancers should gate traffic on this).
