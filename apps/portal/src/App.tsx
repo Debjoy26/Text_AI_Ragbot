@@ -657,7 +657,8 @@ function UnansweredTab({ api, botId, run }: {
 }
 
 function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClient> | null; apiBase: string; botId: string }) {
-  const [cdn, setCdn] = useState("https://cdn.example.com");
+  // CDN base is provider infrastructure, baked in at build time — never a client input.
+  const [cdn] = useState(() => import.meta.env.VITE_CDN_BASE_URL ?? "https://cdn.example.com");
   const [publicId, setPublicId] = useState("");
   const [auto, setAuto] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -679,7 +680,7 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
         <h3 style={{ marginTop: 0 }}>Step 1 — copy the snippet</h3>
         <p>Pick your bot's public ID (Dashboard shows it as <code>w_…</code> after approval), then copy:</p>
         <label>Bot public ID <input value={publicId} onChange={(e) => { setAuto(false); setPublicId(e.target.value); }} size={30} placeholder="w_…" /></label>{botId ? <span style={{ color: "#64748b", fontSize: 13 }}> — filled from your selected Dashboard bot; edit to override</span> : null}<br /><br />
-        <label>CDN base <input value={cdn} onChange={(e) => setCdn(e.target.value)} size={40} /></label>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Widget code loads from our CDN — nothing to configure there.</p>
         <pre style={{ background: "#0f172a", color: "#e2e8f0", padding: 12, borderRadius: 8, overflowX: "auto" }}>{snippet}</pre>
         <button onClick={() => { void navigator.clipboard?.writeText(snippet).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
           {copied ? "Copied!" : "Copy snippet"}
