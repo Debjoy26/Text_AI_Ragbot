@@ -1,5 +1,9 @@
 # CI + staging e2e + production gate.
-# - Every push/PR to main: install (frozen) → secret-scan → lint → typecheck → build → test.
+# - Every push/PR to main: install (frozen) → secret-scan → lint → build → typecheck → test.
+#   Build runs BEFORE typecheck on purpose: workspace types resolve from each
+#   package's dist/ (`types: ./dist/index.d.ts`), which does not exist on a
+#   fresh checkout. Typechecking first passes locally (stale dist/) and fails
+#   in CI — build-first keeps both honest.
 #   Any failure blocks merge (branch protection requires these checks).
 # - main only: full Playwright e2e against staging (needs SMOKE_* secrets; PRs skip it).
 # - Production is NEVER touched by automation: the promote job requires the
@@ -37,8 +41,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm secret-scan
       - run: pnpm -r lint
-      - run: pnpm -r typecheck
       - run: pnpm -r build
+      - run: pnpm -r typecheck
       - run: pnpm -r test
       - name: dependency audit (advisory — majors pinned per SECURITY_CHECKLIST §12)
         run: pnpm audit --audit-level=high

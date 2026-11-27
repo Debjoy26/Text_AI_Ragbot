@@ -13,7 +13,7 @@ local / staging / prod — separate DB, bucket, auth, secrets, Gemini key each; 
 ## 3. CI/CD — no wrong push reaches production
 
 **Implemented in repo** (`.github/workflows/ci.yml` + `secret-scan.yml`):
-`pnpm install --frozen-lockfile` → secret scan (local patterns + gitleaks) → `pnpm -r lint` → `pnpm -r typecheck` → `pnpm -r build` → `pnpm -r test` (all hard gates) → dependency audit (advisory: vitest 3 / zod 3 majors deliberately pinned per `SECURITY_CHECKLIST.md` §12). `main` pushes then run the full Playwright e2e against staging (needs `SMOKE_*` secrets; PRs skip it). Migrations never run in CI — manual step after a backup, always.
+`pnpm install --frozen-lockfile` → secret scan (local patterns + gitleaks) → `pnpm -r lint` → `pnpm -r build` → `pnpm -r typecheck` → `pnpm -r test` (all hard gates) → dependency audit (advisory: vitest 3 / zod 3 majors deliberately pinned per `SECURITY_CHECKLIST.md` §12). Build runs before typecheck on purpose: workspace types resolve from each package's `dist/`, which does not exist on a fresh checkout. Every push/PR to `main` runs this; `main` pushes then run the full Playwright e2e against staging (needs `SMOKE_*` secrets; PRs skip it). Migrations never run in CI — always a manual step after a backup.
 
 **Owner one-time setup (dashboard — nothing here is code):**
 1. GitHub → repo Settings → Branches → Add rule for `main`: require pull request, require status checks (`ci / verify`, `secret-scan / scan`), block force-pushes and deletions. From then on, red CI cannot merge and history cannot be rewritten.
