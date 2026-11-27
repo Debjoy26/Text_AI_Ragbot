@@ -9,7 +9,7 @@
 | `render.yaml` | Render Blueprint: api web + worker + portal + console static (Singapore); secrets via dashboard only. |
 | `scripts/secret-scan.mjs` | Local secret scan (`pnpm secret-scan`): high-confidence patterns + documented fixture allowlist; negative-control tested. |
 | `.github/workflows/secret-scan.yml` | CI: local scan + gitleaks on every push/PR. |
-| `scripts/stamp-widget.mjs` | Stamps `dist/widget-<semver>.js` + `dist/channel.json` after the esbuild bundle (rollback = repoint channel). |
+| `scripts/stamp-widget.mjs` | Stamps `dist/widget-<semver>.js` + `dist/channel.json` after the esbuild bundle (rollback = repoint channel). Appends `apps/widget/versions.json` release ledger (committed; `dist/` copy for the CDN). |
 | `scripts/smoke.mjs` | Staging smoke test (`pnpm smoke`): request → approve → ingest → chat → FAQ → suspend-check → restore. |
 | `package.json` | Private monorepo root. Workspace scripts: `install / build / test / migrate / start / lint / typecheck` (+ `smoke`, `secret-scan`, `backup`). Node `>=20 <27`. |
 | `pnpm-workspace.yaml` | Declares workspaces (`apps/*`, `packages/*`); identical dependency tree everywhere. |

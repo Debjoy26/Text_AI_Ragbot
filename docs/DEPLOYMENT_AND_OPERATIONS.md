@@ -38,6 +38,9 @@ Supabase daily backups 7d (Pro) + pre-launch **restore rehearsal**; PITR $100/mo
 
 ## 5. Runbook (one page)
 
+- **Detect (automatic, minutes — set up once):** uptime monitor pings `/health` (cheap, every 1–5 min) + one `GET /m/<botId>/status` per flagship bot; Render deploy-failure + crash emails on; Gemini/Supabase/Render spend alerts at 70/90%. No human watches dashboards — the alerts come to you.
+- **Stop the bleeding (seconds, before any diagnosis):** console → Kill switches → **Stop all LLM calls** (global) or suspend the affected bot. Serving flips to safe no-answer/tombstone immediately; users see "unavailable", never wrong or leaked answers. Diagnose calmly afterward.
+- **Roll back (minutes):** api/worker/console/portal = dashboard Rollback to last green deploy (verify `/health` `{version, commit}`); widget = repoint channel at the previous immutable from `versions.json` + purge; DB needs no rollback (forward-only) unless the release shipped a migration — then restore the pre-change dump.
 - **Revoke bot:** console → suspend/revoke + reason + confirm → worker publishes tombstone → purge CDN (`/m/<id>/*` + status) → verify 403 + service-unavailable → email client.
 - **Roll back widget:** repoint channel `/v1/widget.js` → prior immutable version → purge → verify snippet.
 - **Restore DB:** pick backup → restore to new project → verify RLS/counts/vector dim → swap pooler strings → smoke test.

@@ -25,8 +25,14 @@ const entry = {
   commit: (process.env.RENDER_GIT_COMMIT ?? process.env.BUILD_COMMIT ?? "dev").slice(0, 12),
 };
 writeFileSync(join(dir, "channel.json"), JSON.stringify({ channel: "v1", ...entry }, null, 2));
-const histPath = join(dir, "versions.json");
-const hist = existsSync(histPath) ? JSON.parse(readFileSync(histPath, "utf8")) : [];
-hist.push(entry);
-writeFileSync(join(dir, "versions.json"), JSON.stringify(hist.slice(-20), null, 2));
+// Release ledger lives in the repo (committed with each release) so clean
+// rebuilds never lose the "previous good" pointer; dist/ gets a copy.
+const repoHistPath = join(dir, "..", "versions.json");
+const repoHist = existsSync(repoHistPath) ? JSON.parse(readFileSync(repoHistPath, "utf8")) : [];
+if (!repoHist.some((h) => h.version === entry.version && h.commit === entry.commit)) {
+  repoHist.push(entry);
+}
+const hist = repoHist.slice(-20);
+writeFileSync(repoHistPath, JSON.stringify(hist, null, 2));
+writeFileSync(join(dir, "versions.json"), JSON.stringify(hist, null, 2));
 console.log(`widget channel v1 -> widget-${version}.js (${hist.length} release(s) on record)`);
