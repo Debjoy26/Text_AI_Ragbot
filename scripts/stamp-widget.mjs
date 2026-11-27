@@ -6,7 +6,7 @@
 //   dist/versions.json           -> append-only history (rollback needs the *previous* file)
 // Rollback = point the channel at the previous immutable file (or re-upload
 // the previous channel file). No code change, no redeploy of visitors' sites.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,7 +17,13 @@ if (!/^\d+\.\d+\.\d+/.test(version)) {
   process.exit(1);
 }
 copyFileSync(join(dir, "widget.js"), join(dir, `widget-${version}.js`));
-copyFileSync(join(dir, "..", "demo.html"), join(dir, "demo.html")); // local preview only, never uploaded to the CDN
+// Publish hygiene (SECURITY_CHECKLIST §13): only the channel file, the immutable
+// version, channel.json and versions.json may be uploaded. tsc emits test files,
+// sourcemaps and demos beside them — harmless locally, never on the CDN.
+const keep = new Set(["widget.js", `widget-${version}.js`, "channel.json", "versions.json"]);
+for (const f of readdirSync(dir)) {
+  if (!keep.has(f)) unlinkSync(join(dir, f));
+}
 const entry = {
   version,
   file: `widget-${version}.js`,
