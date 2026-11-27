@@ -1,5 +1,5 @@
 # Render Blueprint — staging + production services (IaC is free on all plans).
-# Docs: docs/DEPLOYMENT_AND_OPERATIONS.md. One repo, four services.
+# Docs: docs/DEPLOYMENT_AND_OPERATIONS.md. One repo, five services.
 # Secrets are set in the Render dashboard (never in this file).
 
 services:
@@ -26,12 +26,28 @@ services:
         value: gemini-embedding-2
       - key: EMBEDDING_DIMENSIONS
         value: "768"
-      - key: SESSION_SECRET
-        sync: false
-      - key: MANIFEST_SECRET
-        sync: false
-      - key: STORE_BACKEND
-        value: pg
+    - key: SESSION_SECRET
+      sync: false
+    - key: MANIFEST_SECRET
+      sync: false
+    - key: KEY_ENCRYPTION_KEY
+      sync: false
+    - key: GOOGLE_CLIENT_ID
+      sync: false
+    - key: TURNSTILE_SECRET
+      sync: false
+    - key: ACCESS_TEAM_DOMAIN
+      sync: false
+    - key: ACCESS_AUD
+      sync: false
+    - key: ACCESS_ALLOWLIST
+      sync: false
+    - key: PROVIDER_GOOGLE_ALLOWLIST
+      sync: false
+    - key: ALLOWED_WEB_ORIGINS
+      sync: false
+    - key: STORE_BACKEND
+      value: pg
       - key: API_PUBLIC_BASE_URL
         sync: false
 
@@ -60,6 +76,12 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
+      - key: VITE_CDN_BASE_URL
+        sync: false
 
   - type: web
     name: ragbot-console
@@ -67,6 +89,24 @@ services:
     region: singapore
     buildCommand: pnpm install --frozen-lockfile && pnpm --filter @ragbot/console build
     staticPublishPath: apps/console/dist
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: VITE_API_BASE_URL
+        sync: false
+      - key: VITE_GOOGLE_CLIENT_ID
+        sync: false
+
+  # Widget CDN: serves versioned bundles + channel (`/v1/widget.js` is a rewrite
+  # to the movable channel file; see dashboard Rewrites: /v1/* -> /*). The snippet
+  # points here; portal embeds it via VITE_CDN_BASE_URL. demo.html rides along as
+  # a built-in test page — harmless, no secrets.
+  - type: web
+    name: ragbot-widget
+    runtime: static
+    region: singapore
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @ragbot/shared build && pnpm --filter @ragbot/widget build
+    staticPublishPath: apps/widget/dist
     envVars:
       - key: NODE_VERSION
         value: "24"
