@@ -61,6 +61,7 @@
 | `migrations/005_indexes.sql` | FK-side + audit-trail + pending-outbox indexes. |
 | `migrations/006_bots_pk.sql` | Renames `bots.id` → `bot_id` to match repositories (names, never ordinals). |
 | `migrations/007_tenant_keys.sql` | Per-tenant Gemini keys (`tenant_api_keys`: mode + AES-256-GCM ciphertext + fingerprint + RLS; revert = platform row). |
+| `migrations/008_bot_contact.sql` | Per-bot handoff contact column (`bots.contact`, nullable; RLS unchanged). |
 | `src/index.ts` | `listMigrations`, `loadMigration`, `withTenant` (fail-closed), `assertTenantRow` (cross-tenant guard). |
 | `src/migrate.ts` | `migrate()` — ordered, skip-if-applied, one-transaction-per-file runner with `_migrations` ledger + rollback naming. |
 | `src/cli.ts` | Real migration run (`pnpm migrate`): connects via `SESSION_POOLER_URL`/`DATABASE_URL`, never auto-runs. |

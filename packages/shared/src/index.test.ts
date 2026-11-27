@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AccountProfile,
   assertHistoryEndsWithUser,
+  BotContact,
   CHUNK_OVERLAP_CHARS,
   CHUNK_SIZE_CHARS,
   ChatRequest,
@@ -170,5 +171,13 @@ describe("tenant key contracts", () => {
     expect(KeySet.safeParse({ mode: "byok", key: "short" }).success).toBe(false);
     expect(KeySet.safeParse({ mode: "platform", key: "AIzaTestKey1234567890" }).success).toBe(false);
     expect(KeyStatus.safeParse({ mode: "byok", fingerprint: "sha256:abc…7890", updatedAt: new Date().toISOString() }).success).toBe(true);
+  });
+
+  it("validates bot handoff contacts", () => {
+    expect(BotContact.safeParse({ contact: "help@example.com, +91-90000-00000" }).success).toBe(true);
+    expect(BotContact.safeParse({ contact: null }).success).toBe(true);
+    expect(BotContact.safeParse({ contact: "" }).success).toBe(false);
+    expect(BotContact.safeParse({ contact: "x".repeat(201) }).success).toBe(false);
+    expect(BotContact.safeParse({}).success).toBe(false);
   });
 });

@@ -14,7 +14,8 @@ JSON REST + SSE (`text/event-stream`); UTC ISO-8601; errors `{code, message}` â€
 
 ## Client portal API (JWT)
 
-- `GET/PUT /c/profile`, `GET/POST /c/members` (Owner-only mutating), `POST /c/requests`, `GET /c/subscriptions` (view), `GET/POST /c/bots/:id/origins` (Owner-only post-approval edits logged), `POST /c/ingest` (body limit = MAX_DOC_BYTES + 1 MB; text/URL/PDF), `GET /c/ingest/:jobId`, `POST /c/faqs` + `POST /c/faqs/:id/approve` (disclosure confirm), `POST /c/manifests/publish` (409 when nothing approved), `GET /c/search` (budget-checked), `GET /c/unanswered` (tenant-scoped review queue; never auto-publishes), `GET/POST/DELETE /c/key` (Owner-only BYOK set/revert; fingerprint-only reads), `DELETE /c/account` (Owner-only, confirm:true + reason; revokes all bots, purges, severs login).
+- `GET/PUT /c/profile`, `GET/POST /c/members` (Owner-only mutating), `POST /c/requests`, `GET /c/subscriptions` (view), `GET/POST /c/bots/:id/origins` (Owner-only post-approval edits logged), `POST /c/ingest` (body limit = MAX_DOC_BYTES + 1 MB; text/URL/PDF), `GET /c/ingest/:jobId`, `POST /c/faqs` + `POST /c/faqs/:id/approve` (disclosure confirm), `POST /c/manifests/publish` (409 when nothing approved), `GET /c/search` (budget-checked), `GET /c/unanswered` (tenant-scoped review queue; never auto-publishes), `GET/POST/DELETE /c/key` (Owner-only BYOK set/revert; fingerprint-only reads), `DELETE /c/account` (Owner-only, confirm:true + reason; revokes
+all bots, purges, severs login), `POST /c/bots/:botId/contact` (Owner-only handoff contact set/clear; shown to visitors only inside handoff messages), `GET /c/unanswered` items carry `reason: no-answer|escalation`.
 
 ## Provider console API (Access-gated)
 

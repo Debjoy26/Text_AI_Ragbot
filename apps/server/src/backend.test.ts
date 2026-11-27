@@ -101,6 +101,8 @@ describe("backend (pg write-through)", () => {
     expect(log.some((q) => q.includes("INSERT INTO tenant_api_keys"))).toBe(true);
     await backend.mirrorOffboardAccount(TID);
     expect(log.some((q) => q.includes("UPDATE accounts SET"))).toBe(true);
+    await backend.mirrorBotContact("b", TID, "help@example.com");
+    expect(log.some((q) => q.includes("UPDATE bots SET contact"))).toBe(true);
     await backend.mirrorProvision({
       tenantId: TID,
       botId: "b",

@@ -19,6 +19,7 @@ import {
   verifyTurnstile,
 } from "./session.js";
 import { IdempotencyCache } from "./idempotency.js";
+import { detectEscalationSignal, ESCALATION_THRESHOLD, handoffMessage, SessionEscalation } from "./escalation.js";
 import { Breaker } from "./resilience.js";
 import { UsageLedger } from "./usage.js";
 import { assertTenantKeyUsable } from "./apikeys.js";
@@ -106,6 +107,9 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   });
   // Retry-safe chat: same idempotency key replays the stored response (no double budget).
   const chatIdem = new IdempotencyCache<{ reply: string; citations: string[] }>();
+  // Per-session severity: frustration + repeated no-answers accumulate here;
+  // grounded answers reset. Bounded like every other in-memory cache.
+  const sessionSeverity = new SessionEscalation();
   // Provider calls go through a breaker so an outage degrades to no-answer
   // instead of cascading into latency and budget burn.
   const llmBreaker = new Breaker(3, 30_000);
@@ -204,8 +208,24 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     const blocked = preModerate(message);
     if (blocked.blocked) {
-      audit(ctx, "chat.moderated", "conversation", redactPii(message).slice(0, 200));
+      audit(ctx, "chat.moderated", redactPii(message).slice(0, 200));
       return reply.status(400).send({ code: "moderated", message: NO_ANSWER_MESSAGE });
+    }
+    const handoffReply = (why: string) => {
+      const contact = stores.bots.get(claims.botId)?.contact ?? null;
+      const text = handoffMessage(contact);
+      audit(ctx, "chat.handoff", `bot:${claims.botId}`, why);
+      pushUnanswered(stores, { tenantId, botId: claims.botId, q: redactPii(message).slice(0, 500), reason: "escalation" });
+      return sendChatReply(reply, req, { reply: text, citations: [] });
+    };
+    // Severity gate: explicit handoff requests and accumulated frustration hand
+    // off to the client's contact *without* spending budget (no model call).
+    const signal = detectEscalationSignal(message);
+    if (signal === "explicit") {
+      return handoffReply("explicit request");
+    }
+    if (signal === "frustrated" && sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
+      return handoffReply("frustration");
     }
     // Phase 1: reserve message + input + 1 output token of headroom.
     const tokensIn = estimateTokens(message);
@@ -232,9 +252,13 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         topK: 3,
       });
       if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
+        if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
+          return handoffReply("repeated no-answer");
+        }
         text = NO_ANSWER_MESSAGE;
         citations = [];
       } else {
+        sessionSeverity.reset(parsed.data.sessionToken);
         citations = [...new Set(hits.map((h) => h.jobId))];
         const [grounded] = await llmBreaker.run(() => llm.embed({ texts: [hits.map((h) => h.text).join("\n")] }));
         void grounded;
@@ -243,6 +267,9 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     } catch {
       // Provider outage or open circuit: safe no-answer, never a hallucination.
       audit(ctx, "llm.unavailable", "conversation", tenantId);
+      if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
+        return handoffReply("repeated no-answer");
+      }
       text = NO_ANSWER_MESSAGE;
       citations = [];
     }
@@ -267,7 +294,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     audit(ctx, "chat.answer", "conversation", redactPii(message).slice(0, 200));
     if (citations.length === 0) {
-      pushUnanswered(stores, { tenantId, botId: claims.botId, q: redactPii(message).slice(0, 500) });
+      pushUnanswered(stores, { tenantId, botId: claims.botId, q: redactPii(message).slice(0, 500), reason: "no-answer" });
     }
     await app.backend.logChat({
       tenantId,

@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import {
   AccountDelete,
   AccountProfile,
+  BotContact,
   OriginValue,
   requiresConfirmFor,
   ServiceRequest,
@@ -265,7 +266,7 @@ export function registerOnboarding(
       const ctx = await authenticateClient(req.headers.authorization, (s) => stores.googleLinks.get(s));
       const bots = [...stores.bots.values()]
         .filter((b) => b.tenantId === ctx.tenantId)
-        .map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status }));
+        .map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status, contact: b.contact ?? null }));
       return { bots };
     } catch (err) {
       return fail(reply, err);
@@ -299,8 +300,35 @@ export function registerOnboarding(
           tenantId: b.tenantId,
           publicWidgetId: b.publicWidgetId,
           status: b.status,
+          contact: b.contact ?? null,
         })),
       };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  // Client sets the escalation contact (handoff target) for one of their bots. Owner only.
+  app.post("/c/bots/:botId/contact", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
+      if (ctx.clientRole !== "owner") {
+        return reply.status(403).send({ code: "forbidden", message: "owner only" });
+      }
+      const bot = stores.bots.get((req.params as { botId: string }).botId);
+      if (!bot || bot.tenantId !== ctx.tenantId) {
+        return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      }
+      const body = req.body as { contact?: unknown };
+      const contact = body.contact === "" ? null : body.contact;
+      const checked = BotContact.safeParse({ contact });
+      if (!checked.success) {
+        return reply.status(400).send({ code: "bad_request", message: "contact must be text (max 200 chars) or null" });
+      }
+      bot.contact = checked.data.contact;
+      await app.backend.mirrorBotContact(bot.botId, ctx.tenantId as string, checked.data.contact);
+      audit(ctx, "bot.contact", `bot:${bot.botId}`, checked.data.contact ?? "cleared");
+      return { botId: bot.botId, contact: bot.contact };
     } catch (err) {
       return fail(reply, err);
     }

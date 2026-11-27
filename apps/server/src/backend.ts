@@ -132,6 +132,14 @@ export class Backend {
     });
   }
 
+  /** Persist a bot escalation contact when on PG (memory stores stay the read model). */
+  async mirrorBotContact(botId: string, tenantId: string, contact: string | null): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, tenantId, async (db) => {
+      await BotRepo.setContact(db, botId, contact);
+    });
+  }
+
   /** Persist a tenant key change when on PG (memory stores stay the read model). Revert = platform row (no DELETE: the revert stays in-ledger). */
   async mirrorKey(
     tenantId: string,

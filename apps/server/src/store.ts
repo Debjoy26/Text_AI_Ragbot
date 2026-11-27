@@ -28,7 +28,7 @@ export interface TenantKeyEntry {
 export interface Stores {
   accounts: Map<string, { id: string; tenantId: string; profile: AccountProfile }>;
   requests: Map<string, StoredServiceRequest>;
-  bots: Map<string, { botId: string; tenantId: string; publicWidgetId: string; status: string }>;
+  bots: Map<string, { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }>;
   subscriptions: Map<string, Subscription>;
   origins: Map<string, Set<string>>;
   /** P4 kill switches: global LLM stop. Per-bot kill = subscription suspend + tombstone. */
@@ -38,7 +38,7 @@ export interface Stores {
   /** Owner-invited emails (lowercased) awaiting first Google sign-in. */
   invites: Map<string, AccountLink>;
   /** P4 unanswered queue: candidate Q/A for client review. Never auto-published. */
-  unanswered: { tenantId: string; botId: string; q: string; at: string }[];
+  unanswered: { tenantId: string; botId: string; q: string; at: string; reason: "no-answer" | "escalation" }[];
   /** P8 sent-notice dedupe (`${botId}:7d|1d`). PG outbox owns this at staging. */
   notified: Set<string>;
   /** Per-tenant Gemini keys (platform default = absent). Secrets stay ciphertext. */
@@ -49,7 +49,7 @@ export const MAX_UNANSWERED = 500;
 
 export function pushUnanswered(
   stores: Stores,
-  entry: { tenantId: string; botId: string; q: string },
+  entry: { tenantId: string; botId: string; q: string; reason: "no-answer" | "escalation" },
 ): void {
   stores.unanswered.push({ ...entry, at: new Date().toISOString() });
   while (stores.unanswered.length > MAX_UNANSWERED) stores.unanswered.shift();
@@ -90,7 +90,7 @@ export function provisionBot(
     limits: { messages: 5000, tokensIn: 100000, tokensOut: 50000 },
     paymentRef: null,
   };
-  stores.bots.set(botId, { botId, tenantId, publicWidgetId, status: "active" });
+  stores.bots.set(botId, { botId, tenantId, publicWidgetId, status: "active", contact: null });
   stores.subscriptions.set(botId, subscription);
   return { botId, tenantId: subscription.tenantId, publicWidgetId, subscription };
 }

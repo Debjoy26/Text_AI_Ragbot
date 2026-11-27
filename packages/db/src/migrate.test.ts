@@ -23,9 +23,10 @@ describe("migrate runner", () => {
       "005_indexes.sql",
       "006_bots_pk.sql",
       "007_tenant_keys.sql",
+      "008_bot_contact.sql",
     ]);
-    expect(seen.filter((s) => s === "BEGIN").length).toBe(7);
-    expect(seen.filter((s) => s === "COMMIT").length).toBe(7);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(8);
+    expect(seen.filter((s) => s === "COMMIT").length).toBe(8);
   });
 
   it("skips already-applied files so re-runs are no-ops", async () => {
@@ -40,8 +41,8 @@ describe("migrate runner", () => {
       }),
     };
     const applied = await migrate(db, dir);
-    expect(applied).toEqual(["003_knowledge.sql", "004_persistence.sql", "005_indexes.sql", "006_bots_pk.sql", "007_tenant_keys.sql"]);
-    expect(seen.filter((s) => s === "BEGIN").length).toBe(5);
+    expect(applied).toEqual(["003_knowledge.sql", "004_persistence.sql", "005_indexes.sql", "006_bots_pk.sql", "007_tenant_keys.sql", "008_bot_contact.sql"]);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(6);
   });
 
   it("refuses path-traversal filenames", async () => {

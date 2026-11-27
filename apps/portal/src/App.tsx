@@ -253,6 +253,7 @@ function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
             <button onClick={() => setBotId(b.botId)} disabled={botId === b.botId}>{botId === b.botId ? "Selected" : "Select"}</button>
             <code style={{ fontSize: 12 }}>{b.botId}</code>
           </div>
+          <p style={{ color: "#64748b", fontSize: 13 }}>Handoff contact (suggested to visitors on severity): <strong>{b.contact ?? "not set"}</strong> — manage it in Subscription → Gemini key &amp; handoff.</p>
         </Card>
       ))}
       {selected && (
@@ -469,6 +470,7 @@ function SubscriptionTab({ api, botId, run }: {
         )}
       </Card>
       <KeySection api={api} run={run} />
+      <HandoffCard api={api} botId={botId} run={run} />
       <Card>
         <h3 style={{ marginTop: 0, color: "#b91c1c" }}>Delete account</h3>
         <p style={{ color: "#64748b", fontSize: 13 }}>
@@ -479,6 +481,36 @@ function SubscriptionTab({ api, botId, run }: {
         <DeleteAccountBox api={api} run={run} />
       </Card>
     </div>
+  );
+}
+
+function HandoffCard({ api, botId, run }: {
+  api: ReturnType<typeof createClient> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [contact, setContact] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  async function refresh() {
+    if (!api || !botId) return;
+    const r = (await run("bots", () => api!.bots())) as unknown as
+      { bots: { botId: string; contact: string | null }[] } | undefined;
+    const found = r?.bots.find((b) => b.botId === botId);
+    if (found) { setContact(found.contact); setDraft(found.contact ?? ""); }
+  }
+  useEffect(() => { void refresh(); }, [api, botId]);
+  if (!api || !botId) return null;
+  return (
+    <Card>
+      <h3 style={{ marginTop: 0 }}>Handoff contact — who visitors get on severity</h3>
+      <p style={{ color: "#64748b", fontSize: 13 }}>
+        When the bot detects severity (explicit request, frustration, repeated no-answers) it suggests this contact
+        instead of answering. Shown to visitors verbatim — put a name, email, or phone number, never secrets.
+      </p>
+      <p>Current: <strong>{contact ?? "not set"}</strong></p>
+      <input value={draft} onChange={(e) => setDraft(e.target.value)} size={50} placeholder="help@example.com, +91-90000-00000" />{" "}
+      <button disabled={!draft.trim()} onClick={() => run("handoff-save", () => api!.setContact(botId, draft.trim())).then(() => refresh())}>Save contact</button>{" "}
+      <button disabled={!contact} onClick={() => run("handoff-clear", () => api!.setContact(botId, null)).then(() => refresh())}>Remove</button>
+    </Card>
   );
 }
 
@@ -543,19 +575,19 @@ function UnansweredTab({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
   run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
 }) {
-  const [items, setItems] = useState<{ q: string; at: string }[]>([]);
+  const [items, setItems] = useState<{ q: string; at: string; reason: "no-answer" | "escalation" }[]>([]);
   return (
     <div>
       <h2 style={{ marginTop: 0 }}>Unanswered questions</h2>
       <Card>
-        <p>Questions visitors asked that had no approved answer. Review them, then author FAQs for the recurring ones — nothing here is published automatically.</p>
+        <p>Questions visitors asked that had no approved answer. <strong>Escalated</strong> ones hit severity (explicit request, frustration, repeated misses) — answer those first. Nothing here is published automatically.</p>
         <button disabled={!api || !botId} onClick={() => run("unanswered", async () => {
           const r = await api!.unanswered(botId);
           setItems(r.unanswered);
           return `${r.unanswered.length} item(s)`;
         })}>Refresh</button>
         {items.length > 0 && (
-          <ul>{items.map((u, i) => <li key={i}>“{u.q}” <span style={{ color: "#64748b", fontSize: 12 }}>{new Date(u.at).toLocaleString()}</span></li>)}</ul>
+          <ul>{items.map((u, i) => <li key={i}>“{u.q}” <span style={{ color: "#64748b", fontSize: 12 }}>{new Date(u.at).toLocaleString()}</span>{u.reason === "escalation" && <strong style={{ color: "#b45309" }}> · escalated</strong>}</li>)}</ul>
         )}
       </Card>
     </div>

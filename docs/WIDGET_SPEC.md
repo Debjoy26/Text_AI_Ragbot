@@ -31,6 +31,11 @@ loading → ready ⇄ expanded/minimized; error (retry), offline (queue nothing,
 - Every cached answer requires fresh valid status; past `valid_until` or unreachable ⇒ `service-unavailable`, never extend validity offline.
 - Suspend/expire/revoke ⇒ server publishes **tombstone** (`status ≠ active`) + Cloudflare single-file purge (Instant Purge). Residual window: stale tab may answer until next check (≤15 min) — stated honestly in client docs.
 
+## 5b. Severity escalation (handoff to human)
+
+- The server studies the session conversation: explicit handoff requests ("human", "call me", "urgent", …) hand off immediately; frustration language and repeated no-answers accumulate a per-session score — score ≥ 2 hands off; a grounded answer resets the score.
+- Handoff replies name the client's configured contact (`POST /c/bots/:botId/contact`, owner-only; `null` ⇒ generic "contact the site owner" message). The contact is client-published info, shown to visitors only inside the handoff. No model call, no budget consumed, citations empty. Escalations land in the unanswered queue with `reason: escalation` for client review.
+
 ## 6. Privacy notice points
 
 Pre-engagement loads (bundle + manifest) expose visitor IP to CDN — notice: "Loading the chat icon may share your IP with our CDN." Post-engagement (open/chat) adds API + Turnstile — notice + minimal consent before first message. Turnstile named as subprocessor. No conversation text persisted in browser storage without explicit justification (default: none).

@@ -299,13 +299,13 @@ function BotsTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
   run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
 }) {
-  const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string }[]>([]);
+  const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[]>([]);
   const [selected, setSelected] = useState("");
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
   async function refresh() {
     if (!api) return;
     const r = (await run("bots", () => api!.bots())) as unknown as
-      { bots: { botId: string; tenantId: string; publicWidgetId: string; status: string }[] } | undefined;
+      { bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[] } | undefined;
     if (r) {
       setItems(r.bots);
       if (!r.bots.some((b) => b.botId === selected) && r.bots.length > 0) setSelected(r.bots[0].botId);
@@ -329,7 +329,9 @@ function BotsTab({ api, reason, setReason, run }: {
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <strong>{b.publicWidgetId}</strong> <Badge value={b.status} />
             <button onClick={() => setSelected(b.botId)} disabled={selected === b.botId}>{selected === b.botId ? "Selected" : "Select"}</button>
+            <code style={{ fontSize: 12 }}>{b.botId}</code>
           </div>
+          <p style={{ color: "#64748b", fontSize: 13 }}>Handoff contact (client-set, suggested to visitors on severity): <strong>{b.contact ?? "not set"}</strong></p>
           {selected === b.botId && (
             <div style={{ marginTop: 8, display: "flex", gap: 8, flexWrap: "wrap" }}>
               <button disabled={!api || !reason} onClick={() => changeStatus("suspended", true)}>Suspend</button>

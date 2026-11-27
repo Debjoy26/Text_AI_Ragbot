@@ -276,6 +276,13 @@ export const AccountDelete = z.object({
 });
 export type AccountDelete = z.infer<typeof AccountDelete>;
 
+// Per-bot escalation contact (handoff target). Shown to visitors only inside
+// the handoff message when severity triggers; never a secret, always client-owned.
+export const BotContact = z.object({
+  contact: z.string().trim().min(1).max(200).nullable(),
+});
+export type BotContact = z.infer<typeof BotContact>;
+
 // ---- Per-tenant Gemini key contracts (platform | managed | byok) ----
 
 /**

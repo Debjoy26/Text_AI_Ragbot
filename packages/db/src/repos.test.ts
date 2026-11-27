@@ -149,4 +149,14 @@ describe("pg repositories (fake client)", () => {
     expect(last?.[1]).toEqual(["t", "platform", null, null, null, null]);
     expect(await TenantKeyRepo.get(fakeDb([]), "t")).toBeNull();
   });
+
+  it("reads and writes bot handoff contacts", async () => {
+    const withContact = fakeDb([{ bot_id: "b", tenant_id: "t", public_widget_id: "w", status: "active", contact: "help@x.y" }]);
+    expect((await BotRepo.get(withContact, "b"))?.contact).toBe("help@x.y");
+    const without = fakeDb([{ bot_id: "b", tenant_id: "t", public_widget_id: "w", status: "active" }]);
+    expect((await BotRepo.get(without, "b"))?.contact).toBeNull();
+    const log: string[] = [];
+    await BotRepo.setContact(fakeDb([], log), "b", "help@x.y");
+    expect(log[0]).toContain("UPDATE bots SET contact");
+  });
 });

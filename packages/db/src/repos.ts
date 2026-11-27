@@ -91,6 +91,7 @@ export interface BotRow {
   tenantId: string;
   publicWidgetId: string;
   status: string;
+  contact: string | null;
 }
 
 function toBot(r: Record<string, unknown>): BotRow {
@@ -99,6 +100,7 @@ function toBot(r: Record<string, unknown>): BotRow {
     tenantId: String(r.tenant_id),
     publicWidgetId: String(r.public_widget_id),
     status: String(r.status),
+    contact: r.contact == null ? null : String(r.contact),
   };
 }
 
@@ -116,6 +118,10 @@ export const BotRepo = {
   },
   async setStatus(db: RowsDb, botId: string, status: string): Promise<void> {
     await db.query("UPDATE bots SET status = $2 WHERE bot_id = $1", [botId, status]);
+  },
+  /** Escalation contact (handoff target). NULL clears. */
+  async setContact(db: RowsDb, botId: string, contact: string | null): Promise<void> {
+    await db.query("UPDATE bots SET contact = $2 WHERE bot_id = $1", [botId, contact]);
   },
   async provision(db: RowsDb, tenantId: string, botId: string, publicWidgetId: string): Promise<BotRow> {
     const res = await db.query(

@@ -63,7 +63,12 @@ export function createClient(apiBase: string, token: string) {
       body: JSON.stringify({ confirm: true, reason }),
     }),
   unanswered: (botId: string) =>
-    call<{ unanswered: { q: string; at: string }[] }>(`/c/unanswered?botId=${botId}`),
+    call<{ unanswered: { q: string; at: string; reason: "no-answer" | "escalation" }[] }>(`/c/unanswered?botId=${botId}`),
+  setContact: (botId: string, contact: string | null) =>
+    call<{ botId: string; contact: string | null }>(`/c/bots/${botId}/contact`, {
+      method: "POST",
+      body: JSON.stringify({ contact }),
+    }),
   keyStatus: () =>
     call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/c/key`),
   setKey: (mode: "byok" | "platform", key?: string) =>
@@ -75,8 +80,8 @@ export function createClient(apiBase: string, token: string) {
     call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/c/key`, {
       method: "DELETE",
     }),
-    bots: () =>
-      call<{ bots: { botId: string; publicWidgetId: string; status: string }[] }>(`/c/bots`),
+  bots: () =>
+    call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/c/bots`),
     authGoogle: (idToken: string) =>
       call<{ tenantId: string; role: string; requestId?: string; status?: string }>(`/c/auth/google`, {
         method: "POST",
