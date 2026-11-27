@@ -29,6 +29,16 @@ function save(key: string, value: string): void {
   try { localStorage.setItem(key, value); } catch { /* private mode */ }
 }
 
+/** Read the verified email out of a Google ID token (client-side convenience only; the server re-verifies). */
+function emailFromJwt(credential: string): string {
+  try {
+    const payload = JSON.parse(atob(credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.email === "string" && payload.email.includes("@") ? payload.email : "";
+  } catch {
+    return "";
+  }
+}
+
 function Badge({ value, good = ["active"], bad = ["suspended", "revoked", "expired"] }: { value: string; good?: string[]; bad?: string[] }) {
   const color = good.includes(value) ? "#15803d" : bad.includes(value) ? "#b91c1c" : "#a16207";
   const bg = good.includes(value) ? "#dcfce7" : bad.includes(value) ? "#fee2e2" : "#fef9c3";
@@ -43,6 +53,7 @@ export default function App() {
   const [googleClientId, setGoogleClientId] = useState(() => load("ragbot.googleClientId", import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""));
   const [tab, setTab] = useState<Tab>("dashboard");
   const [botId, setBotId] = useState("");
+  const [email, setEmail] = useState(() => load("ragbot.email", ""));
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -85,6 +96,11 @@ export default function App() {
       setBusy("google");
       const r = await createClient(apiBase, credential).authGoogle(credential);
       persistSession(credential, r.tenantId, r.role);
+      const em = emailFromJwt(credential);
+      if (em) {
+        setEmail(em);
+        save("ragbot.email", em);
+      }
       setNotice({
         kind: "ok",
         text: r.status === "pending" ? `Signed in. Service request pending (request ${r.requestId}).` : `Signed in as ${r.role}.`,
@@ -97,8 +113,8 @@ export default function App() {
   }
 
   function signOut() {
-    setToken(""); setTenantId(""); setRole("");
-    try { localStorage.removeItem("ragbot.token"); localStorage.removeItem("ragbot.tenant"); localStorage.removeItem("ragbot.role"); } catch { /* ignore */ }
+    setToken(""); setTenantId(""); setRole(""); setEmail("");
+    try { localStorage.removeItem("ragbot.token"); localStorage.removeItem("ragbot.tenant"); localStorage.removeItem("ragbot.role"); localStorage.removeItem("ragbot.email"); } catch { /* ignore */ }
     setNotice({ kind: "ok", text: "Signed out (this browser only)." });
   }
 
@@ -164,7 +180,7 @@ export default function App() {
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>RAGbot Client Portal</strong>
         {tenantId ? (
-          <span style={{ fontSize: 13 }}>Tenant <code>{tenantId.slice(0, 8)}…</code> · {role} <button onClick={signOut}>Sign out</button></span>
+          <span style={{ fontSize: 13 }}>Tenant <code>{tenantId.slice(0, 8)}…</code> · {role}{email ? ` · ${email}` : ""} <button onClick={signOut}>Sign out</button></span>
         ) : (
           <span style={{ fontSize: 13, color: "#fbbf24" }}>Not signed in</span>
         )}
@@ -278,17 +294,18 @@ function ServiceTab({ api, tenantId, botId, setBotId, run }: {
   api: ReturnType<typeof createClient> | null; tenantId: string; botId: string;
   setBotId: (b: string) => void; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
 }) {
-  const [email, setEmail] = useState("owner@example.com");
+  const [email, setEmail] = useState(() => load("ragbot.email", ""));
   const [requestId, setRequestId] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const emailOk = email.includes("@");
   return (
     <div>
       <h2 style={{ marginTop: 0 }}>Service request</h2>
       <Card>
-        <p>Approval is manual: submit, and the provider provisions your bot (usually with an invoice outside this system).</p>
-        <label>Email <input value={email} onChange={(e) => setEmail(e.target.value)} /></label>{" "}
+        <p>Approval is manual: submit, and the provider provisions your bot (usually with an invoice outside this system). Your first sign-in already created a pending request — submit again only if you need another bot.</p>
+        <label>Contact email (for approval + invoice — pre-filled from your Google sign-in) <input value={email} onChange={(e) => { setEmail(e.target.value); save("ragbot.email", e.target.value); }} size={40} placeholder="you@company.com" /></label>{" "}
         <button
-          disabled={!api}
+          disabled={!api || !emailOk}
           onClick={() => run("request", async () => {
             const r = await api!.createRequest(
               { ...NULLS, primaryEmail: email, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() },
