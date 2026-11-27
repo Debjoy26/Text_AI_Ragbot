@@ -108,12 +108,12 @@
 | `src/offboard.ts` (+ `src/offboard.test.ts`) | Account deletion: revoke all tenant bots, tombstone + purge, drop serving data, null PII (email + terms kept), sever Google/invite links, retain audit; PG mirror via UPDATEs only. |
 | `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status/tenant keys/account PII; memory read model until staging verifies PG reads. |
 | `src/apikeys.ts` (+ `src/apikeys.test.ts`, `src/keys.ts`, `src/keys.test.ts`) | Per-tenant Gemini keys: AES-256-GCM seal/open + fingerprint, `resolveGeminiKey` seam for the real provider swap, fail-closed usability gate; provider managed + client BYOK routes (secret never returned); key tests incl. no-leak + 503 paths. |
-| `src/backend.test.ts` | Memory no-op paths + pg write-through query assertions (fake pool). |
+| `src/backend.test.ts` | Memory no-op paths + pg write-through query assertions incl. keys, offboard PII nulling, bot contact (fake pool). |
 | `src/jobs.ts` | Scheduled `runExpiry` (expire + tombstone + notices, deduped) + `startJobs` interval driver. |
 | `src/jobs.test.ts` | Expiry, notice windows, no-dupe, tombstone purge recording. |
 | `src/usage.ts` | `UsageLedger`: monthly per-tenant budgets, atomic check-then-consume, 50/80/100 alerts. |
 | `src/safety.ts` | `preModerate`, `redactPii`, `NO_ANSWER_MESSAGE`. |
-| `src/*.test.ts` (13 files) | P0 health/chat/ready gates; P1 onboarding + mass assignment; P2 rag + knowledge routes; P3 manifest + session; P4 enforcement + golden eval + 100-tenant scale; P7 hardening; P8 jobs; P11 breaker/fetch-retry/mass-assignment. |
+| `src/*.test.ts` (21 files) | P0 health/chat/ready gates; P1 onboarding + mass assignment + Google/client isolation; P2 rag + knowledge routes; P3 manifest + session + Access JWT + provider-Google + tenant keys + offboard + escalation; P4 enforcement + golden eval + 100-tenant scale; P7 hardening; P8 jobs; P11 breaker/fetch-retry; key no-leak + 503 paths; no destructive-SQL guardrail. |
 
 ## `apps/widget` — embeddable snippet (`@ragbot/widget`)
 
