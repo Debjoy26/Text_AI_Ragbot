@@ -84,6 +84,11 @@ export default function App() {
       refresh?.();
       return r;
     } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        saveToken("");
+        setOut({ kind: "err", text: "Session expired — sign in again." });
+        return undefined;
+      }
       const msg = e instanceof ApiError ? `${e.code} (HTTP ${e.status})` : String(e);
       setOut({ kind: "err", text: `${label} FAILED: ${msg}` });
       return undefined;
