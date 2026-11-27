@@ -216,7 +216,7 @@ export default function App() {
           {tab === "team" && <TeamTab api={api} run={run} />}
           {tab === "subscription" && <SubscriptionTab api={api} botId={botId} run={run} />}
           {tab === "unanswered" && <UnansweredTab api={api} botId={botId} run={run} />}
-          {tab === "install" && <InstallTab apiBase={apiBase} />}
+          {tab === "install" && <InstallTab api={api} apiBase={apiBase} botId={botId} />}
         </main>
       </div>
     </div>
@@ -656,10 +656,21 @@ function UnansweredTab({ api, botId, run }: {
   );
 }
 
-function InstallTab({ apiBase }: { apiBase: string }) {
+function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClient> | null; apiBase: string; botId: string }) {
   const [cdn, setCdn] = useState("https://cdn.example.com");
   const [publicId, setPublicId] = useState("");
+  const [auto, setAuto] = useState(true);
   const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!api || !botId || !auto) return;
+    let live = true;
+    api.bots().then((r) => {
+      if (!live) return;
+      const found = r.bots.find((b) => b.botId === botId);
+      if (found) setPublicId(found.publicWidgetId);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [api, botId, auto]);
   const snippet = `<script src="${cdn}/v1/widget.js" data-bot="${publicId || "YOUR_PUBLIC_WIDGET_ID"}" data-api="${apiBase}" defer></script>`;
   return (
     <div>
@@ -667,7 +678,7 @@ function InstallTab({ apiBase }: { apiBase: string }) {
       <Card>
         <h3 style={{ marginTop: 0 }}>Step 1 — copy the snippet</h3>
         <p>Pick your bot's public ID (Dashboard shows it as <code>w_…</code> after approval), then copy:</p>
-        <label>Bot public ID <input value={publicId} onChange={(e) => setPublicId(e.target.value)} size={30} placeholder="w_…" /></label><br /><br />
+        <label>Bot public ID <input value={publicId} onChange={(e) => { setAuto(false); setPublicId(e.target.value); }} size={30} placeholder="w_…" /></label>{botId ? <span style={{ color: "#64748b", fontSize: 13 }}> — filled from your selected Dashboard bot; edit to override</span> : null}<br /><br />
         <label>CDN base <input value={cdn} onChange={(e) => setCdn(e.target.value)} size={40} /></label>
         <pre style={{ background: "#0f172a", color: "#e2e8f0", padding: 12, borderRadius: 8, overflowX: "auto" }}>{snippet}</pre>
         <button onClick={() => { void navigator.clipboard?.writeText(snippet).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
