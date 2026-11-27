@@ -268,6 +268,14 @@ export type FaqApproval = z.infer<typeof FaqApproval>;
 export const FaqRecordStatus = z.enum(["draft", "approved"]);
 export type FaqRecordStatus = z.infer<typeof FaqRecordStatus>;
 
+// Account deletion: owner-only, explicit confirm + reason. Executes revoke +
+// purge + unlink immediately; audit + 12-month retention rules still apply.
+export const AccountDelete = z.object({
+  confirm: z.literal(true),
+  reason: z.string().min(1).max(1000),
+});
+export type AccountDelete = z.infer<typeof AccountDelete>;
+
 // ---- Per-tenant Gemini key contracts (platform | managed | byok) ----
 
 /**

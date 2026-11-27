@@ -34,7 +34,7 @@ export default function App() {
   });
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
   const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } catch { return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } });
-  const [tab, setTab] = useState<"queue" | "bots" | "alerts" | "kill">("queue");
+  const [tab, setTab] = useState<"queue" | "clients" | "bots" | "alerts" | "kill">("queue");
   const [out, setOut] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState("recorded decision");
@@ -153,7 +153,7 @@ export default function App() {
       </header>
       <div style={{ display: "flex", maxWidth: 1080, margin: "0 auto" }}>
         <nav style={{ width: 170, padding: "16px 8px 16px 20px", display: "flex", flexDirection: "column", gap: 4 }}>
-          {(["queue", "bots", "alerts", "kill"] as const).map((t) => (
+          {(["queue", "clients", "bots", "alerts", "kill"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -164,7 +164,7 @@ export default function App() {
                 background: tab === t ? "#dbeafe" : "transparent", fontWeight: tab === t ? 700 : 400,
               }}
             >
-              {t === "queue" ? "Requests" : t === "bots" ? "Bots" : t === "alerts" ? "Usage alerts" : "Kill switches"}
+              {t === "queue" ? "Requests" : t === "clients" ? "Clients" : t === "bots" ? "Bots" : t === "alerts" ? "Usage alerts" : "Kill switches"}
             </button>
           ))}
         </nav>
@@ -195,6 +195,7 @@ export default function App() {
             </Card>
           )}
           {tab === "queue" && <QueueTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "clients" && <ClientsTab api={api} run={run} />}
           {tab === "bots" && <BotsTab api={api} reason={reason} setReason={setReason} run={run} />}
           {tab === "alerts" && <AlertsTab api={api} run={run} />}
           {tab === "kill" && <KillTab api={api} reason={reason} setReason={setReason} run={run} />}
@@ -209,6 +210,40 @@ function ReasonBox({ reason, setReason }: { reason: string; setReason: (s: strin
     <label style={{ fontSize: 13 }}>Reason (required, audit-logged){" "}
       <input value={reason} onChange={(e) => setReason(e.target.value)} size={40} placeholder="why is this changing?" />
     </label>
+  );
+}
+
+function ClientsTab({ api, run }: {
+  api: ReturnType<typeof createConsole> | null;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[]>([]);
+  async function refresh() {
+    if (!api) return;
+    const r = (await run("clients", () => api!.clients())) as unknown as { clients: typeof items } | undefined;
+    if (r) setItems(r.clients);
+  }
+  useEffect(() => { void refresh(); }, [api]);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Clients {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({items.length})</span>}</h2>
+      <Card>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Every client tenant: contact, bots with status, overall state. Manage bots in the Bots tab.</p>
+        <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
+      </Card>
+      {items.map((c) => (
+        <Card key={c.tenantId}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <strong>{c.orgName || c.email}</strong> <Badge value={c.status} good={["active"]} />
+          </div>
+          <p style={{ color: "#64748b", fontSize: 13 }}>{c.email} · <code style={{ fontSize: 12 }}>{c.tenantId.slice(0, 8)}…</code> · {c.bots.length} bot(s)</p>
+          <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+            {c.bots.map((b) => <li key={b.botId}><code>{b.publicWidgetId}</code> — <Badge value={b.status} /></li>)}
+          </ul>
+        </Card>
+      ))}
+      {items.length === 0 && <Card><p style={{ color: "#64748b" }}>No clients yet — approved requests create client tenants automatically.</p></Card>}
+    </div>
   );
 }
 

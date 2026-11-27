@@ -17,6 +17,22 @@ export const TenantRepo = {
   },
 };
 
+/**
+ * Accounts: PII is nulled on offboarding (UPDATE, never DELETE — ledger rows
+ * stay for the 12-month audit rule; login is severed by dropping the link).
+ */
+export const AccountRepo = {
+  async nullifyPii(db: RowsDb, tenantId: string): Promise<void> {
+    await db.query(
+      `UPDATE accounts SET org_name = NULL, industry = NULL, website_urls = NULL, country = NULL,
+       timezone = NULL, logo_url = NULL, brand_color = NULL, billing_name = NULL, billing_email = NULL,
+       billing_phone = NULL, billing_address = NULL, tax_number = NULL, contact_card = NULL
+       WHERE tenant_id = $1`,
+      [tenantId],
+    );
+  },
+};
+
 export interface TenantKeyRow {
   tenantId: string;
   mode: string;

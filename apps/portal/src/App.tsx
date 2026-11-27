@@ -469,6 +469,43 @@ function SubscriptionTab({ api, botId, run }: {
         )}
       </Card>
       <KeySection api={api} run={run} />
+      <Card>
+        <h3 style={{ marginTop: 0, color: "#b91c1c" }}>Delete account</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>
+          Revokes every bot immediately, removes knowledge, FAQs, origins and profile data,
+          and signs this browser out. The same Gmail signing in again starts a fresh account.
+          Audit records are retained per policy. This cannot be undone by you — contact the provider to restore from backup.
+        </p>
+        <DeleteAccountBox api={api} run={run} />
+      </Card>
+    </div>
+  );
+}
+
+function DeleteAccountBox({ api, run }: {
+  api: ReturnType<typeof createClient> | null;
+  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+}) {
+  const [reason, setReason] = useState("");
+  const [armed, setArmed] = useState(false);
+  if (!api) return null;
+  if (!armed) {
+    return <button onClick={() => setArmed(true)} style={{ background: "#fee2e2", border: "1px solid #b91c1c", borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}>Delete my account…</button>;
+  }
+  return (
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      <input value={reason} onChange={(e) => setReason(e.target.value)} size={40} placeholder="reason (required, audit-logged)" />
+      <button
+        disabled={!reason}
+        onClick={() => run("delete-account", async () => {
+          const r = await api!.deleteAccount(reason);
+          try { localStorage.removeItem("ragbot.token"); localStorage.removeItem("ragbot.tenant"); localStorage.removeItem("ragbot.role"); } catch { /* ignore */ }
+          window.location.reload();
+          return r;
+        })}
+        style={{ background: "#b91c1c", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}
+      >Confirm deletion</button>
+      <button onClick={() => { setArmed(false); setReason(""); }}>Cancel</button>
     </div>
   );
 }
@@ -532,10 +569,11 @@ function InstallTab({ apiBase }: { apiBase: string }) {
   const snippet = `<script src="${cdn}/v1/widget.js" data-bot="${publicId || "YOUR_PUBLIC_WIDGET_ID"}" data-api="${apiBase}" defer></script>`;
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Install</h2>
+      <h2 style={{ marginTop: 0 }}>Install on your website</h2>
       <Card>
-        <p>Paste this snippet into your website. The bot reaches your visitors only when this page loads the script — removing it removes the bot immediately.</p>
-        <label>Bot public ID (from approval, <code>w_…</code>) <input value={publicId} onChange={(e) => setPublicId(e.target.value)} size={30} /></label><br /><br />
+        <h3 style={{ marginTop: 0 }}>Step 1 — copy the snippet</h3>
+        <p>Pick your bot's public ID (Dashboard shows it as <code>w_…</code> after approval), then copy:</p>
+        <label>Bot public ID <input value={publicId} onChange={(e) => setPublicId(e.target.value)} size={30} placeholder="w_…" /></label><br /><br />
         <label>CDN base <input value={cdn} onChange={(e) => setCdn(e.target.value)} size={40} /></label>
         <pre style={{ background: "#0f172a", color: "#e2e8f0", padding: 12, borderRadius: 8, overflowX: "auto" }}>{snippet}</pre>
         <button onClick={() => { void navigator.clipboard?.writeText(snippet).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}>
@@ -543,12 +581,22 @@ function InstallTab({ apiBase }: { apiBase: string }) {
         </button>
       </Card>
       <Card>
-        <h3 style={{ marginTop: 0 }}>Notes</h3>
-        <ul>
-          <li>The snippet never contains secrets — the public ID is not authentication.</li>
-          <li>The bot serves only your allowlisted origins (Origins tab).</li>
-          <li>Versioning: immutable <code>widget-&lt;version&gt;.js</code> files behind the movable <code>/v1/widget.js</code> channel; roll back by repointing the channel.</li>
-        </ul>
+        <h3 style={{ marginTop: 0 }}>Step 2 — paste it into every page</h3>
+        <p>Paste the snippet just before the closing <code>&lt;/body&gt;</code> tag of each page where the chat bubble should appear. No build step, no plugin to install — a plain <code>&lt;script&gt;</code> tag is the whole integration. It works on any site builder that allows custom HTML.</p>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Step 3 — verify it answers</h3>
+        <ol style={{ margin: 0, paddingLeft: 20 }}>
+          <li>Open your page — the chat bubble appears bottom-right.</li>
+          <li>Ask a question from your approved knowledge — the answer arrives with sources.</li>
+          <li>Ask something unapproved — you get the polite no-answer message (nothing is ever invented).</li>
+          <li>No bubble? Check: snippet before <code>&lt;/body&gt;</code>, your domain listed in the Origins tab, subscription active.</li>
+        </ol>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Step 4 — removing it</h3>
+        <p>Delete the snippet from your pages. The bot disappears immediately — no uninstall, no residue. Your knowledge and settings stay saved here for later.</p>
+        <p style={{ color: "#64748b", fontSize: 13 }}>The snippet never contains secrets (the public ID is not authentication), and the bot serves only your allowlisted origins.</p>
       </Card>
     </div>
   );

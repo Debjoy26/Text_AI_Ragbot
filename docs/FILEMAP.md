@@ -104,7 +104,8 @@
 | `src/idempotency.ts` | Bounded LRU idempotency cache (1k keys / 10 min) for retry-safe chat. |
 | `src/resilience.ts` | Circuit breaker (failures/cooldown/half-open) for provider calls. |
 | `src/logger.ts` | JSON-line `log()` (ts/level/msg/fields). |
-| `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status/tenant keys; memory read model until staging verifies PG reads. |
+| `src/offboard.ts` (+ `src/offboard.test.ts`) | Account deletion: revoke all tenant bots, tombstone + purge, drop serving data, null PII (email + terms kept), sever Google/invite links, retain audit; PG mirror via UPDATEs only. |
+| `src/backend.ts` | Write-through `Backend` (`STORE_BACKEND=memory\|pg`): PG-durable budgets/chat logs/outbox/status/tenant keys/account PII; memory read model until staging verifies PG reads. |
 | `src/apikeys.ts` (+ `src/apikeys.test.ts`, `src/keys.ts`, `src/keys.test.ts`) | Per-tenant Gemini keys: AES-256-GCM seal/open + fingerprint, `resolveGeminiKey` seam for the real provider swap, fail-closed usability gate; provider managed + client BYOK routes (secret never returned); key tests incl. no-leak + 503 paths. |
 | `src/backend.test.ts` | Memory no-op paths + pg write-through query assertions (fake pool). |
 | `src/jobs.ts` | Scheduled `runExpiry` (expire + tombstone + notices, deduped) + `startJobs` interval driver. |

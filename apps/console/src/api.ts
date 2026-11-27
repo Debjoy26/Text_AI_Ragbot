@@ -45,6 +45,8 @@ export function createConsole(apiBase: string, token: string) {
     ),
   bots: () =>
     call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string }[] }>(`/p/bots`),
+  clients: () =>
+    call<{ clients: { tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[] }>(`/p/clients`),
   alerts: () =>
     call<{ alerts: { tenantId: string; botId: string; level: number; at: string }[] }>(`/p/usage/alerts`),
   keyStatus: (botId: string) =>

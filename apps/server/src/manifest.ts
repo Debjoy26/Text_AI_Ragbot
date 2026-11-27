@@ -123,6 +123,24 @@ export class ManifestService {
   tombstone(botId: string, status: string): void {
     this.purger.purge([`tombstone:${botId}:${status}`, `manifest:${botId}:*`, `status:${botId}`]);
   }
+
+  /** Offboarding: tombstone every bot of a tenant, then drop its FAQ + manifest records. */
+  removeTenant(tenantId: string, botIds: string[], status: string): { faqs: number; manifests: number } {
+    let faqs = 0;
+    let manifests = 0;
+    for (const botId of botIds) this.tombstone(botId, status);
+    for (const [id, f] of this.faqs) {
+      if (f.tenantId === tenantId) {
+        this.faqs.delete(id);
+        faqs += 1;
+      }
+    }
+    // Manifests are keyed by botId; the tenant's bots identify its manifests.
+    for (const botId of botIds) {
+      if (this.manifests.delete(botId)) manifests += 1;
+    }
+    return { faqs, manifests };
+  }
 }
 
 export function registerManifests(

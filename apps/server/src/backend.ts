@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import {
+  AccountRepo,
   BotRepo,
   MessageRepo,
   OutboxRepo,
@@ -120,6 +121,14 @@ export class Backend {
     await withTenantTx(this.pg.pool, tenantId, async (db) => {
       await BotRepo.setStatus(db, botId, status);
       await SubscriptionRepo.setStatus(db, botId, status, reason);
+    });
+  }
+
+  /** Offboarding: null account PII on PG (bots/subs revoked + key reverted by the caller). */
+  async mirrorOffboardAccount(tenantId: string): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, tenantId, async (db) => {
+      await AccountRepo.nullifyPii(db, tenantId);
     });
   }
 

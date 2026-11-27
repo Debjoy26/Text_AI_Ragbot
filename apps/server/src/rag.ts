@@ -237,6 +237,25 @@ export class KnowledgeStore {
       (d) => d.tenantId === tenantId && d.status === "active",
     ).length;
   }
+
+  /** Offboarding: drop every document + job of a tenant (serving stops with them). */
+  removeTenant(tenantId: string): { docs: number; jobs: number } {
+    let docs = 0;
+    let jobs = 0;
+    for (const [id, d] of this.docs) {
+      if (d.tenantId === tenantId) {
+        this.docs.delete(id);
+        docs += 1;
+      }
+    }
+    for (const [id, j] of this.jobs) {
+      if (j.tenantId === tenantId) {
+        this.jobs.delete(id);
+        jobs += 1;
+      }
+    }
+    return { docs, jobs };
+  }
 }
 
 export interface Embedder {

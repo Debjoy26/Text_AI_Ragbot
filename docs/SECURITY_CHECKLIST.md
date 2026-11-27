@@ -102,3 +102,9 @@
 - Routes: provider set/revert per bot-tenant + client BYOK set/revert (owner-only); client `managed` rejected; portal clients can never reach `/p/*` (tested 403). Billable paths (chat, ingest) 503 on undecryptable rows instead of falling back to the platform key (no silent misattribution).
 - Revert = platform row, never DELETE (guardrail-tested); migration `007` + RLS mirrors tenant isolation; dumps include ciphertext (restores need the same KEK — recorded in `STAGING_CHECKLIST.md`).
 - **Open:** `KEY_ENCRYPTION_KEY` provisioning + rotation drill and live decrypt on staging.
+
+## 20. Account deletion — Pass in code (staging-verify pending)
+
+- Owner-only `DELETE /c/account` with `confirm:true` + reason. Executes: revoke all tenant bots (services stop), tombstone + purge manifests, drop knowledge/FAQs/origins/requests/keys from serving stores, null profile PII (email + terms kept as identifier + notice address), unlink Google/invite links (same Gmail re-signing up starts a fresh tenant), email notice + audit.
+- PG mirror = revoke statuses + key revert + PII nulling (UPDATEs only — the no-DELETE guardrail holds; audit rows retained per the 12-month rule, never deleted).
+- Tested: confirm gate, member forbidden, cross-tenant isolation, post-delete 403s, fresh-tenant restart (`offboard.test.ts`).

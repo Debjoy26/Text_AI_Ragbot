@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import {
+  AccountDelete,
   AccountProfile,
   OriginValue,
   requiresConfirmFor,
@@ -11,6 +12,7 @@ import {
 import type { EmailSender } from "@ragbot/email";
 import { authenticateClient, authenticateProvider, verifyGoogleToken } from "./auth.js";
 import { audit } from "./tenant.js";
+import { offboardTenant } from "./offboard.js";
 import { createStores, provisionBot, type Stores } from "./store.js";
 
 const CreateRequestBody = ServiceRequest.extend({ profile: AccountProfile });
@@ -393,6 +395,51 @@ export function registerOnboarding(
         return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
       }
       return { origins: [...(stores.origins.get(bot.botId) ?? [])] };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  // Account deletion: owner-only, explicit confirm. Revokes every bot
+  // (services stop immediately), purges serving data, severs login.
+  app.delete("/c/account", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => stores.googleLinks.get(sub));
+      if (ctx.clientRole !== "owner") {
+        return reply.status(403).send({ code: "forbidden", message: "owner only" });
+      }
+      const parsed = AccountDelete.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.status(400).send({ code: "bad_request", message: "confirm:true and reason required" });
+      }
+      const report = await offboardTenant(
+        { stores, manifests: app.manifests, knowledge: app.knowledge, backend: app.backend },
+        ctx,
+        ctx.tenantId as string,
+        parsed.data.reason,
+      );
+      return { deleted: true, ...report };
+    } catch (err) {
+      return fail(reply, err);
+    }
+  });
+
+  // Provider console dashboard: every client tenant with contact, bots, and status.
+  app.get("/p/clients", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const clients = [...stores.accounts.values()].map((a) => {
+        const bots = [...stores.bots.values()].filter((b) => b.tenantId === a.tenantId);
+        const statuses = new Set(bots.map((b) => b.status));
+        return {
+          tenantId: a.tenantId,
+          email: a.profile.primaryEmail,
+          orgName: a.profile.orgName,
+          bots: bots.map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status })),
+          status: bots.length === 0 ? "no-bots" : statuses.has("active") ? "active" : [...statuses][0],
+        };
+      });
+      return { clients };
     } catch (err) {
       return fail(reply, err);
     }

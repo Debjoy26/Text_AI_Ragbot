@@ -53,10 +53,15 @@ export function createClient(apiBase: string, token: string) {
         method: "POST",
         body: JSON.stringify({ origin }),
       }),
-    subscription: (botId: string) =>
-      call<{ subscription: { status: string; plan: string; endAt: string } }>(
-        `/c/subscriptions?botId=${botId}`,
-      ),
+  subscription: (botId: string) =>
+    call<{ subscription: { status: string; plan: string; endAt: string } }>(
+      `/c/subscriptions?botId=${botId}`,
+    ),
+  deleteAccount: (reason: string) =>
+    call<{ deleted: boolean; botsRevoked: string[]; docsRemoved: number; faqsRemoved: number }>(`/c/account`, {
+      method: "DELETE",
+      body: JSON.stringify({ confirm: true, reason }),
+    }),
   unanswered: (botId: string) =>
     call<{ unanswered: { q: string; at: string }[] }>(`/c/unanswered?botId=${botId}`),
   keyStatus: () =>
