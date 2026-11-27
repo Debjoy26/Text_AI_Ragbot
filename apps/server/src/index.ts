@@ -52,17 +52,33 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   // Direct-exposed deploys must sit behind the CDN; never trust client-supplied XFF.
   const app = Fastify({ logger: false, trustProxy: true });
   const llm = new FakeLlmProvider(); // P3: fake only — no paid calls.
-  // CORS: portal/console origins only (allowlist env, local Vite ports default).
+  // CORS: portal/console APIs keep the strict env allowlist. The public widget
+  // surface (/v/session, /v/chat, /m/*) reflects any http(s) origin instead:
+  // this API uses no cookies or ambient auth (tokens travel in body/headers),
+  // and every widget call is re-validated against the bot's registered origins
+  // + HMAC session + budgets — so reflection cannot cross any tenant boundary.
+  // Client onboarding stays zero-touch: no dashboard CORS edit per client
+  // domain (portal/console domains still belong in ALLOWED_WEB_ORIGINS).
   const webOrigins = (process.env.ALLOWED_WEB_ORIGINS ?? "http://localhost:5173,http://localhost:5174")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  void app.register(cors, {
-    origin: (origin, cb) => {
+  const allowlisted: (origin: string | undefined, cb: (err: Error | null, ok: boolean) => void) => void =
+    (origin, cb) => {
       if (!origin) return cb(null, true); // Non-browser callers send no Origin.
       cb(null, webOrigins.includes(origin));
+    };
+  void app.register(cors, {
+    delegator: (req, cb) => {
+      const path = (req.url ?? "/").split("?")[0];
+      // NOTE: with a delegator, per-request options replace the static ones,
+      // so methods ride along here (defaults would drop PUT).
+      const methods: ("GET" | "HEAD" | "POST" | "PUT" | "OPTIONS")[] = ["GET", "HEAD", "POST", "PUT", "OPTIONS"];
+      if (path === "/v/session" || path === "/v/chat" || path.startsWith("/m/")) {
+        return cb(null, { origin: true, methods });
+      }
+      return cb(null, { origin: allowlisted, methods });
     },
-    methods: ["GET", "POST", "PUT", "OPTIONS"],
   });
   app.addHook("onSend", async (_req, reply, payload) => {
     reply.header("x-content-type-options", "nosniff");

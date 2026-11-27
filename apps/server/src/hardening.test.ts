@@ -166,6 +166,41 @@ describe("proxy, CORS, headers", () => {
     expect(evil.headers["access-control-allow-origin"]).toBeUndefined();
     expect(ok.headers["x-ragbot-version"]).toBeTruthy();
   });
+
+  it("reflects any client origin on the public widget surface, keeps APIs allowlisted", async () => {
+    const app = buildApp();
+    await app.ready();
+    // Visitor paths: any website origin is accepted at the CORS layer
+    // (the real gates are bot-registered origins + HMAC sessions, tested above).
+    const visitor = await app.inject({
+      method: "POST",
+      url: "/v/session",
+      headers: { origin: "https://brand-new-client.example" },
+      payload: { publicWidgetId: "w_missing", origin: "https://brand-new-client.example", challenge: "test-turnstile-pass" },
+    });
+    expect(visitor.headers["access-control-allow-origin"]).toBe("https://brand-new-client.example");
+    const manifest = await app.inject({
+      method: "GET",
+      url: "/m/some-bot/status",
+      headers: { origin: "https://brand-new-client.example" },
+    });
+    expect(manifest.headers["access-control-allow-origin"]).toBe("https://brand-new-client.example");
+    // Preflight on the visitor path succeeds with the reflected origin.
+    const preflight = await app.inject({
+      method: "OPTIONS",
+      url: "/v/chat",
+      headers: { origin: "https://brand-new-client.example", "access-control-request-method": "POST" },
+    });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe("https://brand-new-client.example");
+    // Client + provider APIs stay strict.
+    const apiCall = await app.inject({
+      method: "GET",
+      url: "/c/bots",
+      headers: { origin: "https://brand-new-client.example" },
+    });
+    expect(apiCall.headers["access-control-allow-origin"]).toBeUndefined();
+  });
 });
 
 describe("session clock skew", () => {

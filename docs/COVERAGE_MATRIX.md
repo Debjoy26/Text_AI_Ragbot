@@ -1,6 +1,6 @@
 # Coverage Matrix — every practice in the audit, status + evidence
 
-**Legend:** Done (implemented + tested) · Partial (implemented with a staging tail, or by-design subset) · Open (staging/launch-gated) · N/A (deliberately not applicable, with reason). Evidence paths are relative to repo root. Re-checked 27 Nov 2026; 159 tests green (server 104, db 26, shared 13, widget 12, llm 3, email 1).
+**Legend:** Done (implemented + tested) · Partial (implemented with a staging tail, or by-design subset) · Open (staging/launch-gated) · N/A (deliberately not applicable, with reason). Evidence paths are relative to repo root. Re-checked 27 Nov 2026; 164 tests green (server 108, db 26, shared 14, widget 12, llm 3, email 1).
 
 ## Identity, auth, sessions
 
@@ -35,7 +35,7 @@
 | File-upload security | Partial | PDF magic check, 20 MB cap, 21 MB body limit, SSRF-safe URL fetch; AV scanning + real PDF text extraction at staging |
 | XSS | Done | `textContent` rendering, React escaping, no `dangerouslySetInnerHTML`, security headers; CSP via Cloudflare at staging |
 | Clickjacking | Done | `X-Frame-Options: DENY` on API; widget iframe guidance in `WIDGET_SPEC.md`; portal/console framing via Cloudflare headers at staging |
-| CORS | Done | Allowlist (`ALLOWED_WEB_ORIGINS`), tested both directions |
+| CORS | Done | Portal/console APIs keep the strict allowlist; public widget paths (/v/session, /v/chat, /m/*) reflect any http(s) origin (no cookies or ambient auth anywhere; real gates are bot-registered origins + HMAC session + budgets). Tested: strict on APIs, reflected on widget paths. |
 | CSRF | N/A | Token-in-body/header auth, no cookies — nothing to forge; documented |
 | Webhooks | N/A | No inbound webhooks by design (outbox pattern instead) |
 
@@ -79,7 +79,7 @@
 
 | Item | Status | Evidence / next |
 |---|---|---|
-| Automated testing | Done | 159 tests; `lint/build/typecheck/test` one command; CI workflow (`.github/workflows/ci.yml`) runs secret-scan + lint + typecheck + build + test + advisory audit on every push/PR, e2e vs staging on main, production gate with required reviewers |
+| Automated testing | Done | 164 tests; `lint/build/typecheck/test` one command; CI workflow (`.github/workflows/ci.yml`) runs secret-scan + lint + typecheck + build + test + advisory audit on every push/PR, e2e vs staging on main, production gate with required reviewers |
 | Unit vs integration vs e2e | Done | Unit + Fastify-integration green; Playwright e2e written and PASS vs staging (1 passed, 8.1s) |
 | Load testing | Partial | See Resilience |
 | Debugging | Done | Vitest + structured logs + 30 s per-package timeout for app-booting suites |
