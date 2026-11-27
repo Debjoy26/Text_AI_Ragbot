@@ -40,6 +40,7 @@
 
 - [ ] Smoke green on staging, restore rehearsal recorded
 - [ ] Real Turnstile + Brevo + Access verified (not test tokens)
-- [ ] Playwright e2e written (`tests/e2e/staging.spec.ts`, verified locally 27 Nov 2026 via `pnpm test:e2e` against `:3000`) — staging run pending
+- [ ] Playwright e2e PASS vs staging (`tests/e2e/staging.spec.ts`, 1 passed 27 Nov 2026)
 - [ ] Legal review of privacy notice/terms (incl. 2SV clause, DPDP/GDPR notes)
+- [ ] Prod URL cutover: `VITE_API_BASE_URL` (+ `VITE_GOOGLE_CLIENT_ID` if changed) set to prod values on prod statics, and the in-code SPA fallback switched from the staging api URL to the prod api URL
 - [ ] Your explicit production approval (separate message)
