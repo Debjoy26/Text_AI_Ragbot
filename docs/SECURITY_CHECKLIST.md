@@ -1,6 +1,6 @@
 # Security Checklist (living doc — re-run on every release)
 
-**Scope:** everything the owner asked for, each item with status, evidence (`file:line`-style pointers), and residual risk. Checked 26 Nov 2026 against commit `996c5f6` + working tree (P8 + hardening pass). Labels: **Pass / Partial / Open**.
+**Scope:** everything the owner asked for, each item with status, evidence (`file:line`-style pointers), and residual risk. Checked 27 Nov 2026 against `main` + working tree (Access JWT verify + Playwright e2e). Labels: **Pass / Partial / Open**.
 
 ## 1. API keys hidden — Pass
 
@@ -14,16 +14,16 @@
 - Single schema: `apps/server/src/env.ts` (Zod, fail-fast, 768-dim pin). `STORE_BACKEND` allowlist (`memory|pg`); unknown values rejected.
 - Production guard above = "debug mode off" for secrets; `trustProxy` is single-hop (Render/Cloudflare) with a documented direct-exposure warning.
 
-## 3. Admin routes protected — Partial (test gates now, real gates at staging)
+## 3. Admin routes protected — Pass in code (staging-verify pending)
 
-- Every provider route (`/p/*`) requires the provider bearer; every wrong/missing credential is 401-tested (`onboarding.test.ts`, `hardening.test.ts`).
+- Every provider route (`/p/*`) requires the provider bearer; every wrong/missing credential is 401-tested (`onboarding.test.ts`, `hardening.test.ts`, `access.test.ts`).
 - **Test tokens can never work in production:** `NODE_ENV=production` refuses `test-client:*`, `test-provider`, and test Turnstile challenges outright (`auth.ts`, `session.ts`, tested).
-- **Open (staging gate):** replace the stub with Google-JWT verification (clients) and Cloudflare Access JWT + allowlist (console). The code is structured for it (single `auth.ts` boundary); do not launch without it.
+- **Implemented 27 Nov 2026:** Google-JWT verification (clients, `auth.ts:authenticateClient`) and Cloudflare Access JWT verification (console, `auth.ts:authenticateProvider` — RS256 via team certs, aud/iss/expiry/allowlist checks, accepts the `cf-access-jwt-assertion` origin header or a Bearer JWT; missing config fails closed; offline RS256 round-trip + route tests green). **Open (staging gate):** verify against the real Access application + allowlist and the real Google client ID; the code is structured for it (single `auth.ts` boundary). Do not launch without it.
 
-## 4. Authentication proper — Partial (same staging gate)
+## 4. Authentication proper — Pass in code (staging-verify pending)
 
 - Visitors: HMAC session tokens, bot+origin-bound, 15-min TTL, 30 s skew leeway, signature-verified per request (`session.ts`).
-- Clients/provider: stub-allowlisted now; real verification is an explicit pre-launch item in `STAGING_CHECKLIST.md`.
+- Clients: Google-JWT verification implemented (`auth.ts`, tested with deterministic seam); provider: Cloudflare Access JWT verification implemented (`auth.ts`, tested offline RS256 + route-level). Real-identity verification against live Google/Access is an explicit pre-launch item in `STAGING_CHECKLIST.md`.
 - No sessions in URLs, no tokens in logs, no credentials in the widget bundle.
 
 ## 5. Users access only their own data (superadmin model) — Pass (design decided)
@@ -77,9 +77,10 @@
 
 ## 15. Database secured — Pass (locally verified shapes; live run done for DDL)
 
-- Migrations 001–004 applied to Supabase Mumbai via session pooler (`applied: 001–004`, 26 Nov 2026).
+- Migrations 001–005 applied to Supabase Mumbai via session pooler; `006_bots_pk.sql` pending (tracked in `STAGING_CHECKLIST.md`).
 - RLS on all 18 tables; `SET LOCAL` per transaction via `withTenantTx`; `:6543` refused; pool bounded (max 10, timeouts); graceful drain on shutdown.
-- **Open:** live-RLS verification + restore rehearsal + read-model swap (staging-gated, in `STAGING_CHECKLIST.md`).
+- Playwright staging e2e written (`tests/e2e/staging.spec.ts`, verified locally against `:3000`); staging run pending.
+- **Open:** live-RLS verification + restore rehearsal re-run on the new build + read-model swap (staging-gated, in `STAGING_CHECKLIST.md`).
 
 ## 16. Password hashing — N/A by design (verified)
 
@@ -87,7 +88,7 @@
 
 ## 17. Git history leak scan — Pass
 
-- `git log`: single feature commit (`996c5f6`); leak-pattern scan (`BEGIN PRIVATE KEY`, `AKIA…`, `ghp_…`, `sk-live`, embedded DB URLs with credentials) over the committed tree: **zero matches**. `.env.example` (templates only) is intentionally committed; real secrets never entered the repo.
+- `git log`: leak-pattern scan (`BEGIN PRIVATE KEY`, `AKIA…`, `ghp_…`, `sk-live`, embedded DB URLs with credentials) over the committed tree re-run 27 Nov 2026 (`pnpm secret-scan` clean): **zero matches**. `.env.example` (templates only, incl. new `ACCESS_*` names) is intentionally committed; real secrets never entered the repo.
 - Going forward: never paste secrets in chat/issues; secret scanning stays a CI + per-change duty (see `TESTING_STRATEGY.md` — add the scanner when CI is created at staging).
 
 ## 18. Full audit result

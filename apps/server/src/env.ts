@@ -16,6 +16,9 @@ const Env = z.object({
   MANIFEST_SECRET: z.string().min(8).default("p3-dev-min-8-chars-change-me"),
   GOOGLE_CLIENT_ID: z.string().min(1).optional(),
   TURNSTILE_SECRET: z.string().min(1).optional(),
+  ACCESS_TEAM_DOMAIN: z.string().min(1).optional(),
+  ACCESS_AUD: z.string().min(1).optional(),
+  ACCESS_ALLOWLIST: z.string().optional(),
   STORE_BACKEND: z.enum(["memory", "pg"]).default("memory"),
 });
 

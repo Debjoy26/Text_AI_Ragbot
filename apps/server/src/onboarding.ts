@@ -9,7 +9,7 @@ import {
   SubscriptionChange,
 } from "@ragbot/shared";
 import type { EmailSender } from "@ragbot/email";
-import { authenticateClient, providerContextFromHeader, verifyGoogleToken } from "./auth.js";
+import { authenticateClient, authenticateProvider, verifyGoogleToken } from "./auth.js";
 import { audit } from "./tenant.js";
 import { createStores, provisionBot, type Stores } from "./store.js";
 
@@ -190,7 +190,7 @@ export function registerOnboarding(
   // Provider approves: provisions bot + subscription + widget ID, emails client.
   app.post("/p/requests/:id/approve", async (req, reply) => {
     try {
-      const ctx = providerContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       const stored = stores.requests.get((req.params as { id: string }).id);
       if (!stored) return reply.status(404).send({ code: "not_found", message: "no such request" });
       if (stored.status !== "pending") {
@@ -229,7 +229,7 @@ export function registerOnboarding(
   // Provider rejects (reason required): emails client.
   app.post("/p/requests/:id/reject", async (req, reply) => {
     try {
-      const ctx = providerContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       const body = (req.body ?? {}) as { reason?: unknown };
       if (typeof body.reason !== "string" || body.reason.length < 1) {
         return reply.status(400).send({ code: "bad_request", message: "reason is required" });
@@ -273,7 +273,7 @@ export function registerOnboarding(
   // Provider lists service requests (optional ?status= filter) with requester email.
   app.get("/p/requests", async (req, reply) => {
     try {
-      providerContextFromHeader(req.headers.authorization);
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       const status = (req.query as { status?: string }).status;
       const items = [...stores.requests.values()]
         .filter((r) => !status || r.status === status)
@@ -290,7 +290,7 @@ export function registerOnboarding(
   // Provider lists all bots with status.
   app.get("/p/bots", async (req, reply) => {
     try {
-      providerContextFromHeader(req.headers.authorization);
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       return {
         bots: [...stores.bots.values()].map((b) => ({
           botId: b.botId,
@@ -322,7 +322,7 @@ export function registerOnboarding(
   // Provider views + updates subscriptions (reason always required; suspend/revoke need confirm:true).
   app.get("/p/subscriptions/:botId", async (req, reply) => {
     try {
-      providerContextFromHeader(req.headers.authorization);
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       const sub = stores.subscriptions.get((req.params as { botId: string }).botId);
       if (!sub) return reply.status(404).send({ code: "not_found", message: "no such subscription" });
       return { subscription: sub };
@@ -334,7 +334,7 @@ export function registerOnboarding(
   // Provider updates subscription: reason always required; suspend/revoke need confirm:true.
   app.put("/p/subscriptions/:botId", async (req, reply) => {
     try {
-      const ctx = providerContextFromHeader(req.headers.authorization);
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       const parsed = SubscriptionChange.safeParse(req.body);
       if (!parsed.success) {
         return reply.status(400).send({ code: "bad_request", message: "reason is required" });

@@ -15,8 +15,12 @@
     "backup": "pnpm --filter @ragbot/db backup",
     "start": "pnpm --filter @ragbot/server start",
     "smoke": "node scripts/smoke.mjs",
+    "test:e2e": "playwright test",
     "secret-scan": "node scripts/secret-scan.mjs",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
   }
 }

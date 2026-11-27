@@ -18,6 +18,7 @@
 | 4 | Brevo SMTP/API key + verified sender domain (SPF/DKIM/DMARC) | Brevo dashboard + DNS | Later (email still sink until then) |
 | 5 | Provider allowlist emails for Cloudflare Access | Cloudflare Zero Trust | Access policy |
 | 6 | `SMOKE_CLIENT_TOKEN` (uuid you generate) + `SMOKE_PROVIDER_TOKEN` | You mint locally | Your shell only, for the smoke run |
+| 7 | `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD` (+ optional `ACCESS_ALLOWLIST` staff emails) | Cloudflare Zero Trust (Access application AUD tag) | Render api env |
 
 ## 2. Order of operations
 
@@ -28,7 +29,7 @@
    - **Web service `ragbot-api` (Free; sleeps after 15 min idle — open the URL and wait ~1 min to wake before testing):** build `pnpm install --frozen-lockfile && pnpm -r build`, start `pnpm --filter @ragbot/server start`. Env: `NODE_VERSION=24`, `NODE_ENV=staging` (Render defaults this to `production`, which would activate the test-auth refusal guards before real Google/Access verification lands — `production` is reserved for the real launch), `STORE_BACKEND=pg`, `SESSION_POOLER_URL`, `GEMINI_API_KEY`, `SESSION_SECRET`, `MANIFEST_SECRET`, `GEMINI_MODEL=gemini-3.5-flash-lite`, `EMBEDDING_MODEL=gemini-embedding-2`, `API_PUBLIC_BASE_URL` (the api URL itself), `ALLOWED_WEB_ORIGINS` (comma-separated: `http://localhost:5173,http://localhost:5174,http://localhost:8080` plus the portal and console `https://*.onrender.com` URLs — browsers block anything not listed). **Staging amnesia (free tier):** the read model is still in-memory, so every sleep or redeploy wipes requests/bots/sessions — do each click-through in one awake session and don't push code mid-session. (Permanent fix: PG read-model swap.)
    - **No worker on staging:** the API process already runs the expiry/notice scheduler in-process (see `start()`); the dedicated worker service is a production-scale concern.
    - Confirm `/health` on the api URL.
-4. **Cloudflare:** DNS for `api/portal/console/cdn` staging subdomains, proxy on, Turnstile widget keys (test keys stay local). Purge rule: single-file purge on manifest/status paths.
+4. **Cloudflare:** DNS for `api/portal/console/cdn` staging subdomains, proxy on, Turnstile widget keys (test keys stay local). Access: create the Access application guarding the console/API provider routes, set `ACCESS_TEAM_DOMAIN` + `ACCESS_AUD` (+ optional `ACCESS_ALLOWLIST`) on the api service — provider routes 401 until this is set (fail closed). Purge rule: single-file purge on manifest/status paths.
 5. **Smoke:** **PASS 27 Nov 2026 against `https://text-ai-ragbot.onrender.com`** — all 14 steps (request → approve → origin → session → ingest → grounded chat with citations → FAQ author/approve/publish → status active → suspend → 403 → restore). `SMOKE_CLIENT_TOKEN=test-client:<uuid>:owner`, provider `test-provider`. **Re-run required** on the `38327fc`+ build (Google auth + Turnstile verify + dashboards landed after this PASS).
 6. **Restore rehearsal:** **Done 27 Nov 2026** — backup (`18 tables, 10 rows, verify: clean`) → fresh scratch project (Singapore, migrated `001–006`) → `restore ok: 8 tables -> scratch (verify: clean)` (only non-empty tables replay; empties correctly skipped). Live DB untouched; guardrails (live-target refusal, confirm phrase `YES`) verified in practice. Scratch project to be deleted.
 7. **Spend alerts:** Gemini budget alert, Supabase/Render usage alerts at 70/90%. Screenshot or confirm.
@@ -37,6 +38,6 @@
 
 - [ ] Smoke green on staging, restore rehearsal recorded
 - [ ] Real Turnstile + Brevo + Access verified (not test tokens)
-- [ ] Playwright e2e written against staging (deferred item from P5)
+- [ ] Playwright e2e written (`tests/e2e/staging.spec.ts`, verified locally 27 Nov 2026 via `pnpm test:e2e` against `:3000`) — staging run pending
 - [ ] Legal review of privacy notice/terms (incl. 2SV clause, DPDP/GDPR notes)
 - [ ] Your explicit production approval (separate message)

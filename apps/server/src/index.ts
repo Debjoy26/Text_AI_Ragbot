@@ -9,7 +9,7 @@ import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant
 import { registerOnboarding } from "./onboarding.js";
 import { registerKnowledge } from "./knowledge.js";
 import { registerManifests, type ManifestService } from "./manifest.js";
-import { providerContextFromHeader } from "./auth.js";
+import { authenticateProvider } from "./auth.js";
 import {
   issueSessionToken,
   originMatches,
@@ -294,7 +294,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   // Provider usage alerts (in-memory ledger; PG-backed at staging).
   app.get("/p/usage/alerts", async (req, reply) => {
     try {
-      providerContextFromHeader(req.headers.authorization);
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
       return { alerts: app.usage.alerts };
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -303,13 +303,13 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   });
 
   // P4 provider kill switches. Per-bot kill = suspend + tombstone + purge.
-  function requireProvider(req: { headers: { authorization?: string } }) {
-    return providerContextFromHeader(req.headers.authorization);
+  async function requireProvider(req: { headers: { authorization?: string; "cf-access-jwt-assertion"?: string | string[] } }) {
+    return authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
   }
 
   app.post("/p/bots/:botId/kill", async (req, reply) => {
     try {
-      const ctx = requireProvider(req);
+      const ctx = await requireProvider(req);
       const body = (req.body ?? {}) as { reason?: unknown; confirm?: unknown };
       if (typeof body.reason !== "string" || !body.reason || body.confirm !== true) {
         return reply.status(400).send({ code: "bad_request", message: "reason and confirm:true required" });
@@ -332,7 +332,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 
   app.post("/p/bots/:botId/restore", async (req, reply) => {
     try {
-      const ctx = requireProvider(req);
+      const ctx = await requireProvider(req);
       const body = (req.body ?? {}) as { reason?: unknown };
       if (typeof body.reason !== "string" || !body.reason) {
         return reply.status(400).send({ code: "bad_request", message: "reason is required" });
@@ -354,7 +354,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 
   app.post("/p/llm/stop", async (req, reply) => {
     try {
-      const ctx = requireProvider(req);
+      const ctx = await requireProvider(req);
       const body = (req.body ?? {}) as { reason?: unknown };
       if (typeof body.reason !== "string" || !body.reason) {
         return reply.status(400).send({ code: "bad_request", message: "reason is required" });
@@ -370,7 +370,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 
   app.post("/p/llm/resume", async (req, reply) => {
     try {
-      const ctx = requireProvider(req);
+      const ctx = await requireProvider(req);
       stores.flags.llmStopped = false;
       audit(ctx, "llm.resume", "global");
       return { llmStopped: false };
