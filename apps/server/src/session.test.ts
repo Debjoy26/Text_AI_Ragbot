@@ -140,7 +140,7 @@ describe("P3 visitor session + chat gating", () => {
       },
     });
     expect(empty.statusCode).toBe(200);
-    expect(empty.json().reply).toContain("don't have an approved answer");
+    expect(empty.json().reply).toContain("don't have that information");
     expect(empty.json().citations).toEqual([]);
 
     // After ingestion the same question grounds in approved knowledge.

@@ -727,7 +727,7 @@ function UnansweredTab({ api, botId, run }: {
     <div>
       <h2 style={{ marginTop: 0 }}>Unanswered questions</h2>
       <Card>
-        <p>Questions visitors asked that had no approved answer. <strong>Escalated</strong> ones hit severity (explicit request, frustration, repeated misses) — answer those first. Nothing here is published automatically.</p>
+        <p>Questions visitors asked that had no answer yet. <strong>Escalated</strong> ones hit severity (explicit request, frustration, repeated misses) — answer those first. Nothing here is published automatically.</p>
         <button disabled={!api || !botId} onClick={() => run("unanswered", async () => {
           const r = await api!.unanswered(botId);
           setItems(r.unanswered);

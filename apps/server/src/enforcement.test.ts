@@ -198,6 +198,6 @@ describe("P4 enforcement", () => {
       ),
     });
     expect(res.statusCode).toBe(400);
-    expect(res.json().message).toContain("approved answer");
+    expect(res.json().message).toContain("don't have that information");
   });
 });

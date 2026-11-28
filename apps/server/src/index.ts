@@ -44,41 +44,129 @@ import type { KnowledgeStore } from "./rag.js";
 
 // ---------- Personalized small-talk + structured grounding helpers ----------
 
+/** Normalize for typo-tolerant matching: lowercase, drop apostrophes/punct, collapse spaces. */
+function normTalk(text: string): string {
+  return text.toLowerCase().replace(/[''`]/g, "").replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function editDist(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  const prev = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    let cur0 = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const cur = Math.min(prev[j] + 1, cur0 + 1, prev[j - 1] + cost);
+      prev[j - 1] = cur0;
+      cur0 = cur;
+    }
+    prev[n] = cur0;
+  }
+  return prev[n];
+}
+
+/** Typo-tolerant word match: exact or 1-2 edits (scales with word length). */
+function fuzzyWord(token: string, word: string): boolean {
+  if (token === word) return true;
+  const d = editDist(token, word);
+  if (word.length <= 3) return d <= 1;
+  return d <= 2;
+}
+
+function anyFuzzy(tokens: string[], words: string[]): boolean {
+  return tokens.some((t) => words.some((w) => fuzzyWord(t, w)));
+}
+
+/** Deterministic variant picker — same input always gets same style, different inputs vary. */
+function pick<T>(text: string, variants: T[]): T {
+  let h = 0;
+  for (const c of normTalk(text)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return variants[h % variants.length];
+}
+
 function isGreetingMessage(text: string): boolean {
   const t = text.trim().toLowerCase();
   // strict small-talk: hi/hello/hey/greetings/good morning etc with optional punctuation
-  return /^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there|hey!*|hi!*|hello!*)[\s!.,?]*$/i.test(t);
+  if (/^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there|hey!*|hi!*|hello!*)[\s!.,?]*$/i.test(t)) return true;
+  const nt = normTalk(t);
+  const tokens = nt.split(" ").filter(Boolean);
+  if (tokens.length === 1 && anyFuzzy(tokens, ["hi", "hey", "hello", "hola", "yo", "howdy", "namaste", "heyy", "hii"])) return true;
+  if (/^good\s+(morning|afternoon|evening|day)$/.test(nt)) return true;
+  return false;
+}
+
+function isThanksLike(t: string, tokens: string[]): boolean {
+  if (/^(thanks|thank you|thanks so much|thx|thank you so much|thanks a lot|thankyou|thanku|thnks)$/i.test(t)) return true;
+  if (tokens.includes("you") && anyFuzzy(tokens, ["thank", "thanks", "thanku", "thx"])) return true;
+  if (tokens.length === 1 && anyFuzzy(tokens, ["thanks", "thankyou", "thx", "thanku"])) return true;
+  return false;
+}
+
+function isByeLike(t: string, tokens: string[]): boolean {
+  if (/^(bye|goodbye|see you|see ya|cya|take care|good night|goodbye)$/i.test(t)) return true;
+  if (tokens.length <= 2 && anyFuzzy(tokens, ["bye", "goodbye", "cya", "see"])) return true;
+  return false;
+}
+
+function isHowAreYouLike(t: string): boolean {
+  const squash = t.replace(/\s+/g, "");
+  if (/(howareyou|howru|howsitgoing|whatsup|wassup|whatsup|howareya)/.test(squash)) return true;
+  if (/^(how are you|how r u|how are you doing|how are u doing|hows it going|how is it going|whats up|whats up|wassup|how are ya|how are ya doing)$/.test(t)) return true;
+  return false;
+}
+
+function isWhoAreYouLike(t: string): boolean {
+  return /^(who are you|what are you|what is your name|who is this|who r you|what r you)$/.test(t);
 }
 
 function isSmallTalkMessage(text: string): boolean {
   const raw = text.trim().toLowerCase();
-  const t = raw.replace(/[!?.,]+$/g, "").trim();
+  const t = normTalk(raw.replace(/[!?.,]+$/g, ""));
+  const tokens = t.split(" ").filter(Boolean);
   if (isGreetingMessage(text)) return true;
-  if (/^(how are you|how r u|how are you doing|how are u doing|how's it going|hows it going|how is it going|what's up|whats up|wassup|how are ya|how are ya doing|how are you\?*)$/i.test(t)) return true;
-  if (/^(thanks|thank you|thanks so much|thx|thank you so much|thanks a lot)$/i.test(t)) return true;
-  if (/^(bye|goodbye|see you|see ya|cya|take care|good night)$/i.test(t)) return true;
-  if (/^(who are you|what are you|what is your name|who is this)$/i.test(t)) return true;
-  if (/^(hi|hello|hey)\s*[,.!]?\s*(how are you|how r u|what's up).*/i.test(raw)) return true;
+  if (isHowAreYouLike(t)) return true;
+  if (isThanksLike(t, tokens)) return true;
+  if (isByeLike(t, tokens)) return true;
+  if (isWhoAreYouLike(t)) return true;
+  if (/^(hi|hello|hey)\s*[,.!]?\s*(how are you|how r u|whats up|whatsup|wassup).*/i.test(normTalk(raw))) return true;
   // bare how-are-you with punctuation already stripped above
   if (/^how are you$/i.test(t)) return true;
   return false;
 }
 
 function smallTalkReply(text: string): string {
-  const t = text.trim().toLowerCase();
-  if (/how are you|how r u|how's it going|what's up|wassup/i.test(t)) {
-    return "I'm doing well, thanks for asking! 😊 How can I help you with this site today?";
+  const t = normTalk(text);
+  const tokens = t.split(" ").filter(Boolean);
+  if (isHowAreYouLike(t)) {
+    return pick(text, [
+      "I'm doing well, thanks for asking! 😊 How can I help you with this site today?",
+      "Doing well, thanks! 😊 What can I do for you on this site?",
+      "Great to hear from you — I'm doing well! What would you like to know about this site?",
+    ]);
   }
-  if (/thanks|thank you|thx/i.test(t)) {
-    return "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.";
+  if (isThanksLike(t, tokens)) {
+    return pick(text, [
+      "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.",
+      "Anytime! 😊 Anything else I can help with here?",
+    ]);
   }
-  if (/bye|goodbye|see you|cya/i.test(t)) {
-    return "Goodbye! 👋 Feel free to come back anytime you have a question about this site.";
+  if (isByeLike(t, tokens)) {
+    return pick(text, [
+      "Goodbye! 👋 Feel free to come back anytime you have a question about this site.",
+      "See you soon! 👋 I'm here whenever you need anything on this site.",
+    ]);
   }
-  if (/who are you|what are you|what is your name/i.test(t)) {
+  if (isWhoAreYouLike(t)) {
     return "Hi! I'm the assistant for this site — happy to help with anything about what's on here!";
   }
-  return "Hi there! 👋 How can I help you with this site today?";
+  return pick(text, [
+    "Hi there! 👋 How can I help you with this site today?",
+    "Hey! 👋 What can I help you find on this site?",
+    "Hello! 😊 Ask me anything about this site — happy to help.",
+  ]);
 }
 
 function isCodeLike(text: string): boolean {

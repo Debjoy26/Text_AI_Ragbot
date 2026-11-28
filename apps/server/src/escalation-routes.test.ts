@@ -76,7 +76,7 @@ describe("escalation handoff in chat", () => {
     });
     // First miss: plain no-answer.
     const miss1 = await chat(app, sessionToken, "how do I bake sourdough bread at home", "a30e8400-e29b-41d4-a716-446655440000");
-    expect(miss1.json().reply).toContain("approved answer");
+    expect(miss1.json().reply).toContain("don't have that information");
     // Second miss: handoff with the client contact.
     const miss2 = await chat(app, sessionToken, "and what about growing tomatoes indoors", "a40e8400-e29b-41d4-a716-446655440000");
     expect(miss2.json().reply).toContain(CONTACT);
@@ -84,7 +84,7 @@ describe("escalation handoff in chat", () => {
     const hit = await chat(app, sessionToken, "what is the refund policy", "a50e8400-e29b-41d4-a716-446655440000");
     expect(hit.json().reply).toContain("30 days");
     const miss3 = await chat(app, sessionToken, "do you sell bicycles", "a60e8400-e29b-41d4-a716-446655440000");
-    expect(miss3.json().reply).toContain("approved answer");
+    expect(miss3.json().reply).toContain("don't have that information");
     expect(miss3.json().reply).not.toContain(CONTACT);
   });
 

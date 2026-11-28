@@ -111,7 +111,7 @@ describe("P4 golden eval", () => {
         idempotencyKey: "ef0e8400-e29b-41d4-a716-446655440000",
       },
     });
-    expect(unknown.json().reply).toContain("approved answer");
+    expect(unknown.json().reply).toContain("don't have that information");
     expect(unknown.json().citations).toEqual([]);
   }, 60_000);
 });

@@ -32,4 +32,4 @@ export function preModerate(text: string): ModerationVerdict {
 }
 
 export const NO_ANSWER_MESSAGE =
-  "I don't have an approved answer for that yet. A human will follow up — please leave your contact details.";
+  "I don't have that information right now. If you leave your contact details, someone will follow up with an answer.";
