@@ -90,9 +90,9 @@ export class Backend {
         });
       }
 
-      const botRes = await this.pg.pool.query(`SELECT id, tenant_id, public_widget_id, status FROM bots`);
+      const botRes = await this.pg.pool.query(`SELECT bot_id, tenant_id, public_widget_id, status FROM bots`);
       for (const row of (botRes.rows as Record<string, unknown>[])) {
-        const botId = String((row as Record<string, unknown>).id);
+        const botId = String((row as Record<string, unknown>).bot_id);
         this.stores.bots.set(botId, {
           botId,
           tenantId: String((row as Record<string, unknown>).tenant_id),
@@ -104,9 +104,9 @@ export class Backend {
 
       // Bot contacts are stored in bots table? Actually contact is in bots? Check offboard, but also separate query
       try {
-        const contactRes = await this.pg.pool.query(`SELECT id, contact FROM bots WHERE contact IS NOT NULL`);
+        const contactRes = await this.pg.pool.query(`SELECT bot_id, contact FROM bots WHERE contact IS NOT NULL`);
         for (const row of (contactRes.rows as Record<string, unknown>[])) {
-          const bot = this.stores.bots.get(String((row as Record<string, unknown>).id));
+          const bot = this.stores.bots.get(String((row as Record<string, unknown>).bot_id));
           if (bot) bot.contact = String((row as Record<string, unknown>).contact);
         }
       } catch {}

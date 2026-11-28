@@ -4,7 +4,7 @@
 -- runner; never dashboard DDL.
 
 CREATE TABLE IF NOT EXISTS website_configs (
-  bot_id UUID PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+  bot_id UUID PRIMARY KEY REFERENCES bots(bot_id) ON DELETE CASCADE,
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   display_name TEXT,
   welcome_message TEXT,
@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS website_configs (
 );
 
 CREATE TABLE IF NOT EXISTS branding_allowed (
-  bot_id UUID PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+  bot_id UUID PRIMARY KEY REFERENCES bots(bot_id) ON DELETE CASCADE,
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -34,7 +34,7 @@ INSERT INTO watermark_global (id, text, link) VALUES (1, 'Powered by RAGbot', NU
 ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS watermark_override (
-  bot_id UUID PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+  bot_id UUID PRIMARY KEY REFERENCES bots(bot_id) ON DELETE CASCADE,
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS watermark_override (
 ALTER TABLE website_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE branding_allowed ENABLE ROW LEVEL SECURITY;
 ALTER TABLE watermark_global ENABLE ROW LEVEL SECURITY;
-ALTER TABLE watermark_disabled ENABLE ROW LEVEL SECURITY;
+ALTER TABLE watermark_override ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS website_config_isolation ON website_configs;
 CREATE POLICY website_config_isolation ON website_configs
