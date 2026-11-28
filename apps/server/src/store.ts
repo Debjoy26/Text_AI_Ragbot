@@ -48,6 +48,8 @@ export interface Stores {
   tenantKeys: Map<string, TenantKeyEntry>;
   /** P4 optional website config per bot — defaults work if never set (§12). */
   websiteConfigs: Map<string, WebsiteConfig>;
+  /** P4 provider-gated advanced branding per bot — client sees option only when provider enables for that bot. */
+  brandingAllowed: Set<string>;
 }
 
 export const MAX_UNANSWERED = 500;
@@ -75,6 +77,7 @@ export function createStores(): Stores {
     tenantKeys: new Map(),
     grants: new Map(),
     websiteConfigs: new Map(),
+    brandingAllowed: new Set<string>(),
   };
 }
 

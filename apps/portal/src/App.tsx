@@ -714,13 +714,15 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
 
 function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>; }) {
   const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null } | null>(null);
+  const [allowed, setAllowed] = useState<boolean | null>(null);
   const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true });
   const [loaded, setLoaded] = useState(false);
   async function load() {
     if (!api || !botId) return;
-    const r = (await run("load-config", () => api.websiteConfig(botId))) as unknown as { config: typeof cfg } | undefined;
+    const r = (await run("load-config", () => api.websiteConfig(botId))) as unknown as { config: typeof cfg; brandingAllowed: boolean } | undefined;
     if (r?.config) {
       setCfg(r.config);
+      setAllowed(r.brandingAllowed ?? false);
       setDraft({
         displayName: r.config.displayName ?? "",
         welcomeMessage: r.config.welcomeMessage ?? "",
@@ -740,16 +742,17 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
       <h2 style={{ marginTop: 0 }}>Appearance (optional)</h2>
       <Card>
         <p style={{ color: "#64748b", fontSize: 13 }}>All fields are optional — leave blank to use our basic defaults. The widget works without any customization; these are only if you want your brand.</p>
+        {allowed === false && <p style={{ background: "#fef3c7", padding: 8, borderRadius: 8, fontSize: 13 }}>Advanced branding is not enabled for this bot. Basic widget works without it. Ask your provider (superadmin) to enable it for this bot in the Console → Branding.</p>}
         {!loaded ? <p style={{ color: "#64748b" }}>Loading…</p> : (
           <>
-            <label>Assistant display name<br /><input value={draft.displayName} onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} size={40} placeholder="e.g. Acme Help" /></label><br /><br />
-            <label>Welcome message<br /><input value={draft.welcomeMessage} onChange={(e) => setDraft({ ...draft, welcomeMessage: e.target.value })} size={60} placeholder="Hi! How can I help?" /></label><br /><br />
-            <label>Brand color (hex)<br /><input value={draft.brandColor} onChange={(e) => setDraft({ ...draft, brandColor: e.target.value })} size={12} placeholder="#1d4ed8" /></label><br /><br />
-            <label>Tone<br /><select value={draft.tone} onChange={(e) => setDraft({ ...draft, tone: e.target.value })}><option value="">default</option><option value="friendly">friendly</option><option value="professional">professional</option><option value="concise">concise</option></select></label><br /><br />
-            <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
-            <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} placeholder="e.g. Be concise, use friendly tone" /></label><br /><br />
-            <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} /> Show conversation starters</label><br /><br />
-            <button onClick={() => run("save-config", () => api.updateWebsiteConfig(botId, {
+            <label>Assistant display name<br /><input value={draft.displayName} onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} size={40} placeholder="e.g. Acme Help" disabled={allowed===false} /></label><br /><br />
+            <label>Welcome message<br /><input value={draft.welcomeMessage} onChange={(e) => setDraft({ ...draft, welcomeMessage: e.target.value })} size={60} placeholder="Hi! How can I help?" disabled={allowed===false} /></label><br /><br />
+            <label>Brand color (hex)<br /><input value={draft.brandColor} onChange={(e) => setDraft({ ...draft, brandColor: e.target.value })} size={12} placeholder="#1d4ed8" disabled={allowed===false} /></label><br /><br />
+            <label>Tone<br /><select value={draft.tone} onChange={(e) => setDraft({ ...draft, tone: e.target.value })} disabled={allowed===false}><option value="">default</option><option value="friendly">friendly</option><option value="professional">professional</option><option value="concise">concise</option></select></label><br /><br />
+            <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })} disabled={allowed===false}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
+            <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} placeholder="e.g. Be concise, use friendly tone" disabled={allowed===false} /></label><br /><br />
+            <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} disabled={allowed===false} /> Show conversation starters</label><br /><br />
+            <button disabled={allowed===false} onClick={() => run("save-config", () => api.updateWebsiteConfig(botId, {
               displayName: draft.displayName || null,
               welcomeMessage: draft.welcomeMessage || null,
               brandColor: draft.brandColor || null,
@@ -758,7 +761,7 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
               placement: draft.placement,
               startersEnabled: draft.startersEnabled,
             })).then(() => load())}>Save appearance</button>{" "}
-            <span style={{ color: "#64748b", fontSize: 12 }}>Saved per bot; basic defaults apply if left empty.</span>
+            <span style={{ color: "#64748b", fontSize: 12 }}>{allowed===false ? "Provider must enable advanced branding for this bot first." : "Saved per bot; basic defaults apply if left empty."}</span>
           </>
         )}
         {cfg && <pre style={{ background: "#f1f5f9", padding: 8, borderRadius: 8, fontSize: 12, overflowX: "auto", marginTop: 12 }}>{JSON.stringify(cfg, null, 2)}</pre>}

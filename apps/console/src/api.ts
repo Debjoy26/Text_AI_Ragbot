@@ -74,6 +74,13 @@ export function createConsole(apiBase: string, token: string) {
     call<{ mode: string; fingerprint: string | null; updatedAt: string | null }>(`/p/bots/${botId}/key`, {
       method: "DELETE",
     }),
+  getBranding: (botId: string) =>
+    call<{ botId: string; brandingAllowed: boolean }>(`/p/bots/${botId}/branding`),
+  setBranding: (botId: string, enabled: boolean) =>
+    call<{ botId: string; brandingAllowed: boolean }>(`/p/bots/${botId}/branding`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
   };
 }
 

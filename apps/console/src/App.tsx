@@ -428,6 +428,7 @@ function BotsTab({ api, reason, setReason, run }: {
       ))}
       {sub && <Card><p>Plan <strong>{sub.plan}</strong> · <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p></Card>}
       {bot?.botId && <KeyPanel api={api} botId={bot.botId} run={run} />}
+      {bot?.botId && <BrandingPanel api={api} botId={bot.botId} run={run} />}
       {!bot?.botId && items.length === 0 && <Card><p style={{ color: "#64748b" }}>No bots yet — approve a request first.</p></Card>}
     </div>
   );
@@ -461,6 +462,31 @@ function KeyPanel({ api, botId, run }: {
       <input value={key} onChange={(e) => setKey(e.target.value)} size={45} placeholder="AIza… (paste, never displayed again)" />{" "}
       <button disabled={!api || !key} onClick={() => run(`key-set-${mode}`, () => api!.setKey(botId, mode, key)).then(() => refresh())}>Save key</button>{" "}
       <button disabled={!api || status?.mode === "platform"} onClick={() => run("key-revert", () => api!.clearKey(botId)).then(() => refresh())}>Back to platform</button>
+    </Card>
+  );
+}
+
+function BrandingPanel({ api, botId, run }: {
+  api: ReturnType<typeof createConsole> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  async function refresh() {
+    if (!api || !botId) return;
+    const r = (await run("branding-status", () => api!.getBranding(botId))) as unknown as { brandingAllowed: boolean } | undefined;
+    if (r) setAllowed(r.brandingAllowed);
+  }
+  useEffect(() => { void refresh(); }, [api, botId]);
+  if (!botId) return null;
+  return (
+    <Card>
+      <h3 style={{ marginTop: 0 }}>Advanced branding — provider-gated</h3>
+      <p style={{ color: "#64748b", fontSize: 13 }}>Client sees Appearance tab only when enabled for this bot. Basic widget works without it; enable if client wants custom display name, welcome, brand color, tone.</p>
+      <p>Allowed: <strong>{allowed === null ? "…" : allowed ? "yes — client can customize" : "no — basic only"}</strong></p>
+      <div style={{ display: "flex", gap: 8 }}>
+        <button disabled={!api || allowed === true} onClick={() => run("branding-allow", () => api!.setBranding(botId, true)).then(() => refresh())}>Enable for this bot</button>
+        <button disabled={!api || allowed === false} onClick={() => run("branding-disable", () => api!.setBranding(botId, false)).then(() => refresh())}>Disable</button>
+      </div>
     </Card>
   );
 }
