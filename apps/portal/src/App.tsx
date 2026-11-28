@@ -259,6 +259,10 @@ function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
     () => (api && selected ? api.unanswered(selected.botId).then((r) => r.unanswered).catch(() => []) : Promise.resolve([])),
     [api, selected?.botId],
   );
+  const { data: analytics } = useAsync(
+    () => (api && selected ? api.analytics(selected.botId).then((r) => r.analytics).catch(() => null) : Promise.resolve(null)),
+    [api, selected?.botId],
+  );
   if (!api) return <Card><p>Sign in to see your bots.</p></Card>;
   return (
     <div>
@@ -283,6 +287,7 @@ function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
           <h3 style={{ marginTop: 0 }}>At a glance</h3>
           <p>Plan: <strong>{sub?.plan ?? "—"}</strong> · Status: {sub ? <Badge value={sub.status} /> : "—"} · Renews/ends: {sub?.endAt ? new Date(sub.endAt).toLocaleDateString() : "—"}</p>
           <p>Unanswered questions waiting for review: <strong>{unanswered?.length ?? 0}</strong></p>
+          {analytics && <p style={{ fontSize: 13 }}>Chats: <strong>{analytics.totalChats}</strong> · Handoffs: <strong>{analytics.handoffs}</strong> · No answers: <strong>{analytics.noAnswers}</strong> · Escalations: <strong>{analytics.escalations}</strong> · Ingests: <strong>{analytics.ingests}</strong></p>}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button onClick={() => setTab("knowledge")}>Add knowledge</button>
             <button onClick={() => setTab("faqs")}>Review FAQs</button>
@@ -348,6 +353,8 @@ function KnowledgeTab({ api, botId, run }: {
   const [text, setText] = useState("Our refund policy allows returns within 30 days.");
   const [url, setUrl] = useState("");
   const [sitemap, setSitemap] = useState("");
+  const [crawlUrl, setCrawlUrl] = useState("");
+  const [identity, setIdentity] = useState<{ name: string; purpose: string; sources: number } | null>(null);
   const [jobs, setJobs] = useState<{ id: string; status: string }[]>([]);
   async function ingest(source: "text" | "url", content: string) {
     const r = (await run("ingest", () =>
@@ -378,6 +385,21 @@ function KnowledgeTab({ api, botId, run }: {
         <p style={{ color: "#64748b", fontSize: 13 }}>Paste your XML sitemap URL if you have one (e.g. <code>https://example.com/sitemap.xml</code>). We will fetch up to 5 URLs from it. Skip if you don't have a sitemap — single URLs above work fine.</p>
         <input value={sitemap} onChange={(e) => setSitemap(e.target.value)} size={60} placeholder="https://example.com/sitemap.xml" />{" "}
         <button disabled={!api || !botId || !sitemap} onClick={() => ingest("url", sitemap)}>Ingest sitemap</button>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Optional crawl (same site only)</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Client opt-in: crawl up to 10 same-origin pages from a start URL. Depends on you — skip if single URLs/sitemap are enough.</p>
+        <input value={crawlUrl} onChange={(e) => setCrawlUrl(e.target.value)} size={60} placeholder="https://example.com/" />{" "}
+        <button disabled={!api || !botId || !crawlUrl} onClick={() => run("crawl", () => api!.crawl(botId, crawlUrl, 5))}>Crawl site</button>
+        <div style={{ marginTop: 8 }}>
+          <button disabled={!api || !botId} onClick={() => run("identity", async () => {
+            const r = await api!.websiteIdentity(botId);
+            setIdentity(r.identity);
+            return r.identity.name;
+          })}>Preview auto-inferred identity</button>
+          {identity && <p style={{ fontSize: 13 }}>Name: <strong>{identity.name}</strong> · Sources: {identity.sources}<br />Purpose: {identity.purpose.slice(0, 200)}</p>}
+          <p style={{ color: "#64748b", fontSize: 12 }}>Auto-infer = draft from your pages/profile for review — save via Appearance tab before it becomes authoritative.</p>
+        </div>
       </Card>
       <Card>
         <h3 style={{ marginTop: 0 }}>Recent jobs</h3>
@@ -722,9 +744,9 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
 }
 
 function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>; }) {
-  const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null } | null>(null);
+  const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } | null>(null);
   const [allowed, setAllowed] = useState<boolean | null>(null);
-  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true });
+  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
   const [loaded, setLoaded] = useState(false);
   async function load() {
     if (!api || !botId) return;
@@ -740,6 +762,7 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
         instructions: r.config.instructions ?? "",
         placement: r.config.placement ?? "bottom-right",
         startersEnabled: r.config.startersEnabled ?? true,
+        visibility: (r.config as { visibility?: boolean | null }).visibility ?? true,
       });
       setLoaded(true);
     }
@@ -761,6 +784,7 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
             <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })} disabled={allowed===false}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
             <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} placeholder="e.g. Be concise, use friendly tone" disabled={allowed===false} /></label><br /><br />
             <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} disabled={allowed===false} /> Show conversation starters</label><br /><br />
+            <label><input type="checkbox" checked={draft.visibility} onChange={(e) => setDraft({ ...draft, visibility: e.target.checked })} disabled={allowed===false} /> Widget visible (opens only when visitor clicks; uncheck to hide everywhere)</label><br /><br />
             <button disabled={allowed===false} onClick={() => run("save-config", () => api.updateWebsiteConfig(botId, {
               displayName: draft.displayName || null,
               welcomeMessage: draft.welcomeMessage || null,
@@ -769,6 +793,7 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
               instructions: draft.instructions || null,
               placement: draft.placement,
               startersEnabled: draft.startersEnabled,
+              visibility: draft.visibility,
             })).then(() => load())}>Save appearance</button>{" "}
             <span style={{ color: "#64748b", fontSize: 12 }}>{allowed===false ? "Provider must enable advanced branding for this bot first." : "Saved per bot; basic defaults apply if left empty."}</span>
           </>

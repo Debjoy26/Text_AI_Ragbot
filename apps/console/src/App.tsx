@@ -259,12 +259,18 @@ function ClientDetail({ api, tenantId, bots, run }: {
   const [contact, setContact] = useState("");
   const [origin, setOrigin] = useState("");
   const [originBot, setOriginBot] = useState("");
+  const [audit, setAudit] = useState<{ at: string; actor: string; action: string; entity: string; reason?: string }[]>([]);
+  const [analytics, setAnalytics] = useState<{ totalChats: number; handoffs: number; noAnswers: number; escalations: number; ingests: number } | null>(null);
   async function refresh() {
     if (!api) return;
     const g = (await run("client-grants", () => api!.clientGrants(tenantId))) as unknown as { grants: typeof grants } | undefined;
     if (g) setGrants(g.grants);
     const c = (await run("client-content", () => api!.clientContent(tenantId))) as unknown as typeof content | undefined;
     setContent(c ?? null);
+    const a = (await run("audit", () => api!.audit(tenantId))) as unknown as { audit: typeof audit } | undefined;
+    if (a) setAudit(a.audit.slice(0, 20));
+    const an = (await run("analytics", () => api!.analytics(tenantId))) as unknown as { analytics: typeof analytics } | undefined;
+    if (an) setAnalytics(an.analytics);
   }
   if (!open) {
     return <button disabled={!api} onClick={() => { setOpen(true); void refresh(); }}>Inspect (grant-gated)</button>;
@@ -304,6 +310,13 @@ function ClientDetail({ api, tenantId, bots, run }: {
           <ul style={{ fontSize: 13, margin: 0, paddingLeft: 20 }}>
             {content.keys.map((k, i) => <li key={i}>key: {k.mode}{k.fingerprint ? ` (${k.fingerprint})` : ""}</li>)}
           </ul>
+          <h4 style={{ margin: "8px 0 4px" }}>Timeline (visitor + client + provider, timestamped)</h4>
+          {audit.length === 0 ? <p style={{ color: "#64748b", fontSize: 13 }}>No events yet.</p> : (
+            <ul style={{ fontSize: 12, margin: 0, paddingLeft: 20 }}>
+              {audit.map((e, i) => <li key={i}>{new Date(e.at).toLocaleString()} · {e.actor} · {e.action} · {e.entity}{e.reason ? ` · ${e.reason.slice(0, 80)}` : ""}</li>)}
+            </ul>
+          )}
+          {analytics && <p style={{ fontSize: 13 }}>Chats: <strong>{analytics.totalChats}</strong> · Handoffs: <strong>{analytics.handoffs}</strong> · No answers: <strong>{analytics.noAnswers}</strong> · Escalations: <strong>{analytics.escalations}</strong> · Ingests: <strong>{analytics.ingests}</strong></p>}
           {manage && bots.length > 0 && (
             <div style={{ marginTop: 8 }}>
               <h4 style={{ margin: "8px 0 4px" }}>Act on their behalf (manage grant — audit-logged)</h4>

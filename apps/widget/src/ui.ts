@@ -57,7 +57,8 @@ export interface WidgetUI {
   addMessage: (from: "bot" | "user" | "notice", text: string) => void;
   addSuggestions: (suggestions: string[]) => void;
   setThinking: (on: boolean) => void;
-  applyConfig: (cfg: { displayName?: string | null; brandColor?: string | null }) => void;
+  applyConfig: (cfg: { displayName?: string | null; brandColor?: string | null; placement?: string | null }) => void;
+  setVisible: (visible: boolean) => void;
   setWatermark: (w: { text: string; link: string | null } | null) => void;
   destroy: () => void;
 }
@@ -178,6 +179,22 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
         const head = panel.querySelector(".rb-head") as HTMLElement | null;
         if (head) head.style.background = cfg.brandColor;
       }
+      // Placement is explicit only: bottom-right (default) or bottom-left.
+      if (cfg.placement === "bottom-left") {
+        btn.style.right = "auto";
+        btn.style.left = "20px";
+        panel.style.right = "auto";
+        panel.style.left = "20px";
+      } else {
+        btn.style.right = "20px";
+        btn.style.left = "auto";
+        panel.style.right = "20px";
+        panel.style.left = "auto";
+      }
+    },
+    setVisible: (visible) => {
+      btn.style.display = visible ? "flex" : "none";
+      if (!visible) panel.setAttribute("data-state", "minimized");
     },
     setWatermark: (w) => {
       const el = panel.querySelector(".rb-watermark") as HTMLElement | null;

@@ -94,10 +94,19 @@ export function createClient(apiBase: string, token: string) {
   websiteConfig: (botId: string) =>
     call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
   updateWebsiteConfig: (botId: string, config: Record<string, unknown>) =>
-    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null } }>(`/c/config`, {
+    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } }>(`/c/config`, {
       method: "PUT",
       body: JSON.stringify({ botId, config }),
     }),
+  crawl: (botId: string, startUrl: string, maxPages?: number) =>
+    call<{ pages: number; jobs: string[] }>(`/c/crawl`, {
+      method: "POST",
+      body: JSON.stringify({ botId, startUrl, maxPages }),
+    }),
+  websiteIdentity: (botId: string) =>
+    call<{ identity: { name: string; purpose: string; sources: number; draftDisplayName: string; draftWelcome: string }; note: string }>(`/c/website-identity?botId=${encodeURIComponent(botId)}`),
+  analytics: (botId: string) =>
+    call<{ analytics: { totalChats: number; handoffs: number; moderated: number; noAnswers: number; escalations: number; ingests: number; budgetExhausted: number } }>(`/c/analytics?botId=${encodeURIComponent(botId)}`),
   authGoogle: (idToken: string) =>
       call<{ tenantId: string; role: string; requestId?: string; status?: string }>(`/c/auth/google`, {
         method: "POST",

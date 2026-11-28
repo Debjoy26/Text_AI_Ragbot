@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { WebsiteConfig, WebsiteConfigUpdate } from "@ragbot/shared";
 import { authenticateClient, authenticateProvider } from "./auth.js";
-import { audit } from "./tenant.js";
+import { audit, auditEvents } from "./tenant.js";
 import type { Stores } from "./store.js";
 
 const DEFAULTS: Required<WebsiteConfig> = {
@@ -12,6 +12,7 @@ const DEFAULTS: Required<WebsiteConfig> = {
   instructions: null,
   placement: null,
   startersEnabled: null,
+  visibility: null,
 };
 
 export function getWebsiteConfig(stores: Stores, botId: string): WebsiteConfig {
@@ -152,6 +153,33 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
     }
   });
 
+  // Client analytics — counts only, tenant-scoped (Spec §19).
+  app.get("/c/analytics", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (s) => stores.googleLinks.get(s));
+      const botId = (req.query as { botId?: string }).botId;
+      if (!botId || typeof botId !== "string") return reply.status(400).send({ code: "bad_request", message: "botId required" });
+      const bot = stores.bots.get(botId);
+      if (!bot || bot.tenantId !== ctx.tenantId) return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      const scoped = auditEvents.filter((e) => e.tenantId === ctx.tenantId);
+      const count = (a: string) => scoped.filter((e) => e.action === a).length;
+      const unanswered = stores.unanswered.filter((u) => u.tenantId === ctx.tenantId && u.botId === botId);
+      return {
+        analytics: {
+          totalChats: count("chat.answer"),
+          handoffs: count("chat.handoff"),
+          moderated: count("chat.moderated"),
+          noAnswers: unanswered.filter((u) => u.reason === "no-answer").length,
+          escalations: unanswered.filter((u) => u.reason === "escalation").length,
+          ingests: scoped.filter((e) => e.action.startsWith("ingest.")).length,
+          budgetExhausted: count("budget.exhausted"),
+        },
+      };
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
+
   // Public widget config — no auth, only public fields, filtered by bot existence
   app.get("/m/:botId/config", async (req, reply) => {
     const botId = (req.params as { botId: string }).botId;
@@ -166,6 +194,7 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
         brandColor: cfg.brandColor,
         placement: cfg.placement,
         startersEnabled: cfg.startersEnabled,
+        visibility: cfg.visibility,
       },
     };
   });

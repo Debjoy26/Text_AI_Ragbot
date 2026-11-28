@@ -95,6 +95,10 @@ export function createConsole(apiBase: string, token: string) {
       method: "POST",
       body: JSON.stringify({ enabled }),
     }),
+  audit: (tenantId?: string) =>
+    call<{ audit: { at: string; actor: string; action: string; entity: string; tenantId: string | null; reason?: string }[] }>(`/p/audit${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ""}`),
+  analytics: (tenantId?: string, botId?: string) =>
+    call<{ analytics: { totalChats: number; replays: number; moderated: number; handoffs: number; noAnswers: number; escalations: number; ingests: number; budgetExhausted: number; budgetAlerts: number; llmUnavailable: number; unansweredTotal: number } }>(`/p/analytics${tenantId || botId ? `?${tenantId ? `tenantId=${encodeURIComponent(tenantId)}` : ""}${tenantId && botId ? "&" : ""}${botId ? `botId=${encodeURIComponent(botId)}` : ""}` : ""}`),
   };
 }
 

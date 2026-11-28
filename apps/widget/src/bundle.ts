@@ -111,7 +111,10 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     return;
   }
   ui.setState("ready");
-  if (websiteConfig) ui.applyConfig({ displayName: websiteConfig.displayName, brandColor: websiteConfig.brandColor });
+  // Opens only on click: panel starts minimized, btn expands on click (see ui.ts btn handler).
+  if (websiteConfig) ui.applyConfig({ displayName: websiteConfig.displayName, brandColor: websiteConfig.brandColor, placement: websiteConfig.placement });
+  ui.setVisible(websiteConfig?.visibility !== false);
+  if (websiteConfig?.visibility === false) return;
   ui.setWatermark(watermark);
   // Default welcome for every bot — personalized via advanced config if provider allows
   const defaultWelcome = "Hi 👋 I'm your assistant for this site. Ask me anything about what's on this site.";

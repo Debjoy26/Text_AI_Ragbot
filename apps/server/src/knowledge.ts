@@ -223,6 +223,127 @@ export function registerKnowledge(
     }
   });
 
+  // Optional crawl — client opt-in only. Same-origin BFS up to maxPages (default 5, max 10).
+  // SSRF-guarded per page; failures skip; never crosses tenants.
+  app.post("/c/crawl", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => app.stores.googleLinks.get(sub));
+      const tenantId = ctx.tenantId as string;
+      const body = (req.body ?? {}) as { botId?: unknown; startUrl?: unknown; maxPages?: unknown };
+      if (typeof body.botId !== "string" || typeof body.startUrl !== "string" || !body.startUrl) {
+        return reply.status(400).send({ code: "bad_request", message: "botId and startUrl required" });
+      }
+      const bot = app.stores.bots.get(body.botId);
+      if (!bot || bot.tenantId !== tenantId) {
+        return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      }
+      try {
+        assertTenantKeyUsable(tenantId, app.stores);
+      } catch {
+        return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+      }
+      let maxPages = 5;
+      if (typeof body.maxPages === "number" && Number.isInteger(body.maxPages)) {
+        maxPages = Math.min(Math.max(body.maxPages, 1), 10);
+      }
+      let start: URL;
+      try {
+        start = new URL(body.startUrl);
+      } catch {
+        return reply.status(400).send({ code: "bad_request", message: "invalid startUrl" });
+      }
+      const origin = start.origin;
+      const seen = new Set<string>([start.toString()]);
+      const queue: string[] = [start.toString()];
+      const jobs: string[] = [];
+      const extractLinks = (html: string): string[] => {
+        const out: string[] = [];
+        for (const m of html.matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)) {
+          try {
+            const u = new URL(m[1], origin).toString();
+            if (u.startsWith(origin) && !seen.has(u)) out.push(u);
+          } catch { /* skip bad href */ }
+        }
+        return out;
+      };
+      while (queue.length && jobs.length < maxPages) {
+        if (store.countActive(tenantId) >= MAX_DOCS_PER_TENANT) break;
+        const url = queue.shift() as string;
+        try {
+          const fetched = await fetchTextWithGuards(url, { fetchImpl: deps.fetchImpl });
+          const pageText = cleanIngestText(fetched.text, fetched.contentType);
+          for (const link of extractLinks(fetched.text)) {
+            if (!seen.has(link) && queue.length + seen.size < 30) {
+              seen.add(link);
+              queue.push(link);
+            }
+          }
+          if (!pageText || pageText.length < 20) continue;
+          const job = await ingestDocument(store, embedder, {
+            jobId: randomUUID(),
+            docId: randomUUID(),
+            tenantId,
+            botId: bot.botId,
+            key: url,
+            source: "url",
+            text: pageText,
+          });
+          if (job.status === "active") jobs.push(job.jobId);
+          audit(ctx, `ingest.${job.status}`, `job:${job.jobId}`, url);
+        } catch {
+          continue;
+        }
+      }
+      if (body.botId !== "__overview__") {
+        void refreshWebsiteOverview(store, embedder, tenantId, bot.botId).catch(() => {});
+      }
+      return reply.status(201).send({ pages: jobs.length, jobs });
+    } catch (err) {
+      const status =
+        typeof err === "object" && err !== null && "statusCode" in err
+          ? Number((err as { statusCode: unknown }).statusCode) || 500
+          : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  // Auto-infer website identity — draft only, never authoritative until client saves via PUT /c/config.
+  // Uses account profile + active docs sample; generic for any domain (shop/uni/healthcare/SaaS/corp/news/portfolio).
+  app.get("/c/website-identity", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (sub) => app.stores.googleLinks.get(sub));
+      const botId = (req.query as { botId?: string }).botId;
+      if (!botId || typeof botId !== "string") return reply.status(400).send({ code: "bad_request", message: "botId required" });
+      const bot = app.stores.bots.get(botId);
+      if (!bot || bot.tenantId !== ctx.tenantId) return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      const account = app.stores.accounts.get(ctx.tenantId as string);
+      const docs = store.activeDocs(ctx.tenantId as string, botId).filter((d) => d.key !== "__overview__");
+      const sample = docs.slice(0, 3).map((d) => d.chunks[0]?.text.slice(0, 300) ?? "").filter(Boolean).join(" ");
+      const host = (() => {
+        try {
+          const u = account?.profile.websiteUrls?.[0];
+          return u ? new URL(u).hostname : null;
+        } catch { return null; }
+      })();
+      const name = account?.profile.orgName ?? host ?? `Website ${bot.publicWidgetId}`;
+      const purpose = sample
+        ? sample.slice(0, 500)
+        : "No approved knowledge yet — ingest site pages or sitemap to generate an overview.";
+      return {
+        identity: {
+          name,
+          purpose,
+          sources: docs.length,
+          draftDisplayName: (account?.profile.orgName ?? host ?? "Assistant").slice(0, 100),
+          draftWelcome: `Hi 👋 I'm ${account?.profile.orgName ?? host ?? "your assistant"} — ask me about this site.`,
+        },
+        note: "Draft only — review and save via PUT /c/config before it becomes authoritative.",
+      };
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
+
   // Client reviews unanswered questions (candidates for FAQ approval; never auto-published).
   app.get("/c/unanswered", async (req, reply) => {
     try {

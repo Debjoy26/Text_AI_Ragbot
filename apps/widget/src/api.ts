@@ -22,14 +22,15 @@ export async function fetchStatus(cfg: WidgetConfig): Promise<StatusToken> {
   return StatusToken.parse(await res.json());
 }
 
-export async function fetchWebsiteConfig(cfg: WidgetConfig): Promise<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; placement: string | null; startersEnabled: boolean | null }> {
+export async function fetchWebsiteConfig(cfg: WidgetConfig): Promise<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null }> {
+  const fallback = { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null, visibility: null };
   try {
     const res = await fetch(`${cfg.cdnBase}/m/${cfg.botId}/config`);
-    if (!res.ok) return { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null };
-    const body = (await res.json()) as { config?: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; placement: string | null; startersEnabled: boolean | null } };
-    return body.config ?? { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null };
+    if (!res.ok) return fallback;
+    const body = (await res.json()) as { config?: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } };
+    return body.config ?? fallback;
   } catch {
-    return { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null };
+    return fallback;
   }
 }
 

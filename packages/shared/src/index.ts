@@ -292,6 +292,7 @@ export const WebsiteConfig = z.object({
   instructions: z.string().max(2000).nullable(),
   placement: z.enum(["bottom-right", "bottom-left"]).nullable(),
   startersEnabled: z.boolean().nullable(),
+  visibility: z.boolean().nullable(),
 });
 export type WebsiteConfig = z.infer<typeof WebsiteConfig>;
 

@@ -662,6 +662,58 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
   });
 
+  // Provider audit timeline — visitor + client + provider timestamped logs per tenant (Spec §19, user request)
+  app.get("/p/audit", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const tenantId = (req.query as { tenantId?: string }).tenantId;
+      const filtered = tenantId ? auditEvents.filter((e) => e.tenantId === tenantId) : auditEvents;
+      // Return most recent 200, newest first, with timestamp
+      return { audit: filtered.slice(-200).reverse() };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  // Analytics — tenant/bot metrics from audit trail + stores (Spec §19).
+  // No PII: counts only, unanswered questions already PII-redacted at log time.
+  function buildAnalytics(tenantId: string | undefined, botId: string | undefined) {
+    const inScope = auditEvents.filter(
+      (e) =>
+        (!tenantId || e.tenantId === tenantId) &&
+        (!botId || e.entity === `bot:${botId}` || e.entity === "conversation"),
+    );
+    const count = (action: string) => inScope.filter((e) => e.action === action).length;
+    const unanswered = stores.unanswered.filter(
+      (u) => (!tenantId || u.tenantId === tenantId) && (!botId || u.botId === botId),
+    );
+    return {
+      totalChats: count("chat.answer"),
+      replays: count("chat.replay"),
+      moderated: count("chat.moderated"),
+      handoffs: count("chat.handoff"),
+      noAnswers: unanswered.filter((u) => u.reason === "no-answer").length,
+      escalations: unanswered.filter((u) => u.reason === "escalation").length,
+      ingests: inScope.filter((e) => e.action.startsWith("ingest.")).length,
+      budgetExhausted: count("budget.exhausted"),
+      budgetAlerts: count("budget.alert"),
+      llmUnavailable: count("llm.unavailable"),
+      unansweredTotal: unanswered.length,
+    };
+  }
+
+  app.get("/p/analytics", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const q = req.query as { tenantId?: string; botId?: string };
+      return { analytics: buildAnalytics(q.tenantId, q.botId) };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
   // P4 provider kill switches. Per-bot kill = suspend + tombstone + purge.
   async function requireProvider(req: { headers: { authorization?: string; "cf-access-jwt-assertion"?: string | string[] } }) {
     return authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
