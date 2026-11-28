@@ -41,6 +41,10 @@ const CSS = `
 .rb-form input { flex: 1; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; }
 .rb-form button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; }
 .rb-form button:focus-visible, .rb-form input:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
+.rb-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 2px; }
+.rb-sug { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 16px; background: #f8fafc; color: #1e293b; font: 13px/1 system-ui; cursor: pointer; }
+.rb-sug:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
+.rb-sug:hover { background: #eef2ff; }
 @media (prefers-reduced-motion: reduce) { .rb-panel, .rb-btn { transition: none; } }
 `;
 
@@ -48,6 +52,7 @@ export interface WidgetUI {
   root: ShadowRoot;
   setState: (s: PanelState, notice?: string) => void;
   addMessage: (from: "bot" | "user" | "notice", text: string) => void;
+  addSuggestions: (suggestions: string[]) => void;
   setThinking: (on: boolean) => void;
   destroy: () => void;
 }
@@ -123,6 +128,25 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
       div.setAttribute("data-from", from);
       div.textContent = text;
       list.appendChild(div);
+      list.scrollTop = list.scrollHeight;
+    },
+    addSuggestions: (suggestions) => {
+      const prev = list.querySelector(".rb-suggestions");
+      if (prev) prev.remove();
+      if (!suggestions.length) return;
+      const wrap = document.createElement("div");
+      wrap.className = "rb-suggestions";
+      wrap.setAttribute("role", "group");
+      wrap.setAttribute("aria-label", "Suggested questions");
+      for (const q of suggestions.slice(0, 4)) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "rb-sug";
+        btn.textContent = q;
+        btn.addEventListener("click", () => cb.onSend(q));
+        wrap.appendChild(btn);
+      }
+      list.appendChild(wrap);
       list.scrollTop = list.scrollHeight;
     },
     setThinking: (on) => {

@@ -40,6 +40,7 @@ export async function createSession(
 export interface ChatResult {
   reply: string;
   citations: string[];
+  suggestions: string[];
 }
 
 export async function postChat(
@@ -59,9 +60,10 @@ export async function postChat(
     const body = (await res.json().catch(() => ({}))) as { code?: string };
     throw new Error(body.code ?? `chat ${res.status}`);
   }
-  const body = (await res.json()) as { reply?: unknown; citations?: unknown };
+  const body = (await res.json()) as { reply?: unknown; citations?: unknown; suggestions?: unknown };
   return {
     reply: typeof body.reply === "string" ? body.reply : "",
     citations: Array.isArray(body.citations) ? (body.citations as string[]) : [],
+    suggestions: Array.isArray(body.suggestions) ? (body.suggestions as string[]).slice(0, 4) : [],
   };
 }

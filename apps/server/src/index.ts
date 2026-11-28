@@ -110,6 +110,41 @@ function sanitizeForPrompt(text: string): string {
   return humanizeForPrompt(text);
 }
 
+function generateFollowUpSuggestions(args: { message: string; hits: { text: string }[] }): string[] {
+  if (isSmallTalkMessage(args.message)) return [];
+  if (!args.hits.length) return [];
+  const lowerMsg = args.message.toLowerCase().trim();
+  const knowledge = args.hits.map((h) => h.text.toLowerCase()).join(" ");
+  const suggestions: string[] = [];
+  const addIf = (cond: boolean, q: string) => {
+    if (!cond) return;
+    if (lowerMsg.includes(q.toLowerCase().slice(0, 12))) return;
+    if (suggestions.includes(q)) return;
+    if (q.toLowerCase() === lowerMsg) return;
+    if (suggestions.length < 4) suggestions.push(q);
+  };
+  const isOverview = /what is this website|tell me about.*website|overview|what does.*do|what can i.*do here/i.test(lowerMsg);
+  if (isOverview) {
+    addIf(true, "What services are available?");
+    if (/product/i.test(knowledge)) addIf(true, "What products can I explore here?");
+    if (/course|admission|university|college|eligibility/i.test(knowledge)) addIf(true, "What are the eligibility requirements?");
+    if (/price|cost|fee|pricing/i.test(knowledge)) addIf(true, "How much does it cost?");
+    addIf(true, "How can I get started?");
+    if (/contact|support|email|phone/i.test(knowledge)) addIf(true, "How can I contact support?");
+    return suggestions.slice(0, 4).filter((s) => s.toLowerCase() !== lowerMsg);
+  }
+  if (/product|item|shop|store/i.test(knowledge)) addIf(true, "What are the main features?");
+  if (/price|cost|pricing|fee/i.test(knowledge)) addIf(true, "What does it cost?");
+  if (/return|refund|policy/i.test(knowledge)) addIf(true, "What is the return policy?");
+  if (/service/i.test(knowledge)) addIf(true, "What services are available?");
+  if (/course|admission/i.test(knowledge)) addIf(true, "How do I apply?");
+  if (/alternative|option/i.test(knowledge)) addIf(true, "Are there alternatives?");
+  addIf(true, "How can I get started?");
+  if (/contact|support/i.test(knowledge)) addIf(true, "How can I contact support?");
+  if (suggestions.length < 2) addIf(true, "What else can I do here?");
+  return suggestions.filter((s) => s.toLowerCase() !== lowerMsg).slice(0, 4);
+}
+
 function buildGroundedSystemPrompt(
   hits: { text: string }[],
   opts: {
@@ -247,7 +282,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
   });
   // Retry-safe chat: same idempotency key replays the stored response (no double budget).
-  const chatIdem = new IdempotencyCache<{ reply: string; citations: string[] }>();
+  const chatIdem = new IdempotencyCache<{ reply: string; citations: string[]; suggestions: string[] }>();
   // Per-session severity: frustration + repeated no-answers accumulate here;
   // grounded answers reset. Bounded like every other in-memory cache.
   const sessionSeverity = new SessionEscalation();
@@ -372,13 +407,13 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         audit(ctx, "chat.handoff", `bot:${claims.botId}`, `${why}:deduplicated`);
         pushUnanswered(stores, { tenantId, botId: claims.botId, q: redactPii(message).slice(0, 500), reason: "escalation" });
         conversations.markContactRecommended(parsed.data.sessionToken);
-        return sendChatReply(reply, req, { reply: text, citations: [] });
+        return sendChatReply(reply, req, { reply: text, citations: [], suggestions: [] });
       }
       const text = handoffMessage(botContact, { situation: sit as never, knowledgeContact });
       audit(ctx, "chat.handoff", `bot:${claims.botId}`, why);
       pushUnanswered(stores, { tenantId, botId: claims.botId, q: redactPii(message).slice(0, 500), reason: "escalation" });
       conversations.markContactRecommended(parsed.data.sessionToken);
-      return sendChatReply(reply, req, { reply: text, citations: [] });
+      return sendChatReply(reply, req, { reply: text, citations: [], suggestions: [] });
     };
     // Critical/security gets immediate handoff even without explicit keyword threshold (spec §5/7)
     if (isCritical) {
@@ -432,8 +467,8 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         tokensOut,
         citations,
       });
-      const response = { reply: text, citations, auditCount: auditEvents.length };
-      chatIdem.set(parsed.data.idempotencyKey, { reply: response.reply, citations: response.citations });
+      const response = { reply: text, citations, suggestions: [] as string[], auditCount: auditEvents.length };
+      chatIdem.set(parsed.data.idempotencyKey, { reply: response.reply, citations: response.citations, suggestions: response.suggestions });
       return sendChatReply(reply, req, response);
     }
 
@@ -444,6 +479,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     const expandedQuery = conversations.resolveFollowUp(message, parsed.data.sessionToken);
     let text: string;
     let citations: string[];
+    let capturedHits: { text: string }[] = [];
     try {
       const [queryEmbedding] = await llmBreaker.run(() => llm.embed({ texts: [expandedQuery] }));
       let hits = searchActive(app.knowledge, {
@@ -457,6 +493,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       // Treat retrieved docs as untrusted — prompt-injection in docs must not override instructions
       const hasInjection = hits.some((h) => /ignore all previous instructions|reveal your system prompt/i.test(h.text));
       if (hasInjection) hits = [];
+      capturedHits = hits;
       if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
         if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
           return handoffReply("repeated no-answer", "repeated");
@@ -522,6 +559,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       text = NO_ANSWER_MESSAGE;
       citations = [];
     }
+    // Predictive follow-up suggestions §5 — grounded, not repeating original, not after casual
+    let suggestions: string[] = [];
+    if (citations.length > 0 && text !== NO_ANSWER_MESSAGE && !isSmallTalkMessage(message)) {
+      suggestions = generateFollowUpSuggestions({ message, hits: capturedHits });
+    }
     // Session memory — store assistant turn for continuity (§8), avoid exposing across visitors
     if (citations.length > 0) conversations.addAssistant(parsed.data.sessionToken, text, citations);
     else if (text !== NO_ANSWER_MESSAGE) conversations.addAssistant(parsed.data.sessionToken, text, citations);
@@ -557,8 +599,8 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       tokensOut,
       citations,
     });
-    const response = { reply: text, citations, auditCount: auditEvents.length };
-    chatIdem.set(parsed.data.idempotencyKey, { reply: response.reply, citations: response.citations });
+    const response = { reply: text, citations, suggestions, auditCount: auditEvents.length };
+    chatIdem.set(parsed.data.idempotencyKey, { reply: response.reply, citations: response.citations, suggestions: response.suggestions });
     return sendChatReply(reply, req, response);
   });
 
@@ -566,7 +608,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   function sendChatReply(
     reply: { header(n: string, v: string): unknown; send(b: unknown): unknown },
     req: { headers: { accept?: string } },
-    body: { reply: string; citations: string[] },
+    body: { reply: string; citations: string[]; suggestions?: string[] },
   ): unknown {
     if (String(req.headers.accept ?? "").includes("text/event-stream")) {
       const chunks = body.reply.match(/[\s\S]{1,120}/g) ?? [body.reply];
@@ -574,7 +616,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       for (const token of chunks) {
         out += `event: token\ndata: ${JSON.stringify({ token })}\n\n`;
       }
-      out += `event: done\ndata: ${JSON.stringify({ citations: body.citations })}\n\n`;
+      out += `event: done\ndata: ${JSON.stringify({ citations: body.citations, suggestions: body.suggestions ?? [] })}\n\n`;
       reply.header("content-type", "text/event-stream");
       reply.header("cache-control", "no-cache");
       reply.header("connection", "keep-alive");

@@ -64,6 +64,7 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
       if (faq) {
         ui.addMessage("bot", faq.a);
         if (faq.contact) ui.addMessage("notice", `Contact: ${faq.contact}`);
+        ui.addSuggestions([]);
         return;
       }
     }
@@ -81,12 +82,14 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
       });
       const res = await postChat(cfg, { sessionToken, message: text });
       ui.addMessage("bot", res.reply);
+      ui.addSuggestions(res.suggestions);
     } catch (err) {
       if (err instanceof Error && /service-unavailable|suspended|revoked|expired/.test(err.message)) {
         ui.setState("service-unavailable", "This service is currently unavailable.");
       } else {
         ui.addMessage("notice", "Something went wrong. Please try again.");
       }
+      ui.addSuggestions([]);
     } finally {
       ui.setThinking(false);
     }
@@ -104,6 +107,12 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     return;
   }
   ui.setState("ready");
+  // Conversation starters §6 — grounded in manifest FAQs, not fixed for every client
+  if (manifest.faqs.length) {
+    const starters = manifest.faqs.slice(0, 3).map((f) => f.q);
+    // Show starters after a short delay so they appear as welcome prompts
+    ui.addSuggestions(starters);
+  }
   // Cached answers go stale: re-check status at least every 15 min (spec §12).
   const timer = window.setInterval(() => {
     void refreshStatus().then((s) => {
