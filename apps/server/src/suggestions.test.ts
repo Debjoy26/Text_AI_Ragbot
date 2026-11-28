@@ -42,9 +42,13 @@ describe("P2 predictive follow-up suggestions (§5: grounded, interactive, sessi
     expect(sugs.length).toBeLessThanOrEqual(4);
     expect(sugs.every((s) => typeof s === "string" && s.length > 10)).toBe(true);
     expect(sugs.some((s) => s.toLowerCase() === "what is this website about?".toLowerCase())).toBe(false);
-    // Grounded: should contain service/product/price/contact hint from knowledge
-    const lower = sugs.join(" ").toLowerCase();
-    expect(lower.includes("service") || lower.includes("product") || lower.includes("contact") || lower.includes("cost") || lower.includes("get started")).toBe(true);
+    // Grounded: every suggestion names a term actually present in the ingested knowledge (or is the generic fallback)
+    const source = "this website is about acme store, an e-commerce site selling eco-friendly bottles and bags. products include water bottles, tote bags. services: fast delivery, 30-day returns. contact support@example.com for help. prices start at $10.";
+    for (const s of sugs) {
+      if (s === "What else can I do here?") continue;
+      const term = s.replace(/^(tell me more about|what should i know about|can you explain)\s+/i, "").replace(/\?$/, "").toLowerCase();
+      expect(source).toContain(term);
+    }
 
     // Clicking a suggestion → next message with session context, still grounded
     const clicked = sugs[0];
@@ -83,8 +87,14 @@ describe("P2 predictive follow-up suggestions (§5: grounded, interactive, sessi
     expect(reply).not.toContain("Guidance:");
     const sugs = overview.json().suggestions as string[];
     expect(sugs.length).toBeGreaterThanOrEqual(2);
+    // Grounded: every suggestion names a term actually present in this site's knowledge — never a fixed list
+    const source = "debjoy sarkar software developer ai ml full-stack portfolio. selected projects include ragbot chatbot and sensitour travel guide. experience across web engineering and machine intelligence. stack covers react django opencv and llm tooling. contact debjoy@example.com for collaborations.";
+    for (const s of sugs) {
+      if (s === "What else can I do here?") continue;
+      const term = s.replace(/^(tell me more about|what should i know about|can you explain)\s+/i, "").replace(/\?$/, "").toLowerCase();
+      expect(source).toContain(term);
+    }
     const lower = sugs.join(" ").toLowerCase();
-    expect(lower).toContain("project");
     expect(lower).not.toContain("service");
   });
 

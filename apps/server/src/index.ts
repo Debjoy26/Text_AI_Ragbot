@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { Pool } from "pg";
 import { assertHistoryEndsWithUser, ChatRequest } from "@ragbot/shared";
-import { FakeLlmProvider } from "@ragbot/llm";
+import { FakeLlmProvider, extractKeyTopics } from "@ragbot/llm";
 import { MemoryEmailSink, type EmailSender } from "@ragbot/email";
 import { loadEnv } from "./env.js";
 import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant.js";
@@ -140,7 +140,7 @@ function generateFollowUpSuggestions(args: { message: string; hits: { text: stri
   if (isSmallTalkMessage(args.message)) return [];
   if (!args.hits.length) return [];
   const lowerMsg = args.message.toLowerCase().trim();
-  const knowledge = args.hits.map((h) => h.text.toLowerCase()).join(" ");
+  const knowledge = args.hits.map((h) => h.text).join("\n");
   const suggestions: string[] = [];
   const addIf = (cond: boolean, q: string) => {
     if (!cond) return;
@@ -149,30 +149,11 @@ function generateFollowUpSuggestions(args: { message: string; hits: { text: stri
     if (q.toLowerCase() === lowerMsg) return;
     if (suggestions.length < 4) suggestions.push(q);
   };
-  const isOverview = /what is this website|tell me about.*website|overview|what does.*do|what can i.*do here/i.test(lowerMsg);
-  if (isOverview) {
-    // Grounded only: suggest topics actually present in this site's knowledge.
-    if (/project|portfolio|work/i.test(knowledge)) addIf(true, "What projects are featured?");
-    if (/experience|career|worked/i.test(knowledge)) addIf(true, "What experience is listed?");
-    if (/stack|tool|skill|tech/i.test(knowledge)) addIf(true, "What is the tech stack?");
-    if (/service/i.test(knowledge)) addIf(true, "What services are available?");
-    if (/product|item|shop|store/i.test(knowledge)) addIf(true, "What products can I explore here?");
-    if (/course|admission|university|college|eligibility/i.test(knowledge)) addIf(true, "What are the eligibility requirements?");
-    if (/price|cost|fee|pricing/i.test(knowledge)) addIf(true, "How much does it cost?");
-    if (/contact|support|email|phone/i.test(knowledge)) addIf(true, "How can I contact support?");
-    if (suggestions.length < 2) addIf(true, "What else can I do here?");
-    return suggestions.slice(0, 4).filter((s) => s.toLowerCase() !== lowerMsg);
-  }
-  if (/project|portfolio/i.test(knowledge)) addIf(true, "What projects are featured?");
-  if (/experience|career/i.test(knowledge)) addIf(true, "What experience is listed?");
-  if (/stack|tool|skill|tech/i.test(knowledge)) addIf(true, "What is the tech stack?");
-  if (/product|item|shop|store/i.test(knowledge)) addIf(true, "What are the main features?");
-  if (/price|cost|pricing|fee/i.test(knowledge)) addIf(true, "What does it cost?");
-  if (/return|refund|policy/i.test(knowledge)) addIf(true, "What is the return policy?");
-  if (/service/i.test(knowledge)) addIf(true, "What services are available?");
-  if (/course|admission/i.test(knowledge)) addIf(true, "How do I apply?");
-  if (/alternative|option/i.test(knowledge)) addIf(true, "Are there alternatives?");
-  if (/contact|support/i.test(knowledge)) addIf(true, "How can I contact support?");
+  // Fully data-driven: topics come from this site's own retrieved text — no per-industry keyword lists.
+  // Each suggestion names a term that actually occurs in the approved knowledge (or is a generic fallback).
+  const terms = extractKeyTopics(knowledge, 3);
+  const templates = ["Tell me more about {t}?", "What should I know about {t}?", "Can you explain {t}?"];
+  terms.forEach((t, i) => addIf(true, templates[i % templates.length].replace("{t}", t)));
   if (suggestions.length < 2) addIf(true, "What else can I do here?");
   return suggestions.filter((s) => s.toLowerCase() !== lowerMsg).slice(0, 4);
 }

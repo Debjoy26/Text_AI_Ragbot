@@ -95,6 +95,13 @@ export function createConsole(apiBase: string, token: string) {
       method: "POST",
       body: JSON.stringify({ enabled }),
     }),
+  getGlobalAppearance: () =>
+    call<{ appearance: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } }>(`/p/appearance`),
+  setGlobalAppearance: (appearance: Record<string, unknown>) =>
+    call<{ appearance: Record<string, unknown> }>(`/p/appearance`, {
+      method: "POST",
+      body: JSON.stringify(appearance),
+    }),
   audit: (tenantId?: string) =>
     call<{ audit: { at: string; actor: string; action: string; entity: string; tenantId: string | null; reason?: string }[] }>(`/p/audit${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ""}`),
   analytics: (tenantId?: string, botId?: string) =>

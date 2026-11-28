@@ -15,10 +15,20 @@ const DEFAULTS: Required<WebsiteConfig> = {
   visibility: null,
 };
 
+function mergeConfigs(...cfgs: (WebsiteConfig | null | undefined)[]): WebsiteConfig {
+  const out: WebsiteConfig = { ...DEFAULTS };
+  for (const cfg of cfgs) {
+    if (!cfg) continue;
+    for (const [k, v] of Object.entries(cfg)) {
+      if (v !== null && v !== undefined) (out as Record<string, unknown>)[k] = v;
+    }
+  }
+  return out;
+}
+
 export function getWebsiteConfig(stores: Stores, botId: string): WebsiteConfig {
-  const cfg = stores.websiteConfigs.get(botId);
-  if (!cfg) return { ...DEFAULTS };
-  return { ...DEFAULTS, ...cfg };
+  // Effective config: built-in defaults <- provider global defaults <- per-bot config.
+  return mergeConfigs(DEFAULTS, stores.globalAppearance, stores.websiteConfigs.get(botId));
 }
 
 export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): void {
@@ -181,6 +191,33 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
       };
     } catch {
       return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
+
+  // Provider: read/write global appearance defaults applied to every bot.
+  app.get("/p/appearance", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      return { appearance: stores.globalAppearance ?? { ...DEFAULTS } };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/appearance", async (req, reply) => {
+    try {
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const parsed = WebsiteConfigUpdate.safeParse(req.body);
+      if (!parsed.success) return reply.status(400).send({ code: "bad_request", message: "invalid appearance" });
+      const merged = mergeConfigs(stores.globalAppearance, parsed.data as WebsiteConfig);
+      stores.globalAppearance = merged;
+      audit(ctx as never, "appearance.update", "global");
+      void app.backend.mirrorGlobalAppearance(merged).catch(() => {});
+      return { appearance: merged };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
     }
   });
 

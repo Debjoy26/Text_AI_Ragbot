@@ -356,7 +356,7 @@ function KnowledgeTab({ api, botId, run }: {
   const [crawlUrl, setCrawlUrl] = useState("");
   const [identity, setIdentity] = useState<{ name: string; purpose: string; sources: number } | null>(null);
   const [jobs, setJobs] = useState<{ id: string; status: string }[]>([]);
-  async function ingest(source: "text" | "url", content: string) {
+  async function ingest(source: "text" | "url" | "pdf", content: string) {
     const r = (await run("ingest", () =>
       api!.ingest(botId, key || "doc", { source, content, contentType: null }),
     )) as unknown as { job: { jobId: string; status: string } } | undefined;
@@ -400,6 +400,28 @@ function KnowledgeTab({ api, botId, run }: {
           {identity && <p style={{ fontSize: 13 }}>Name: <strong>{identity.name}</strong> · Sources: {identity.sources}<br />Purpose: {identity.purpose.slice(0, 200)}</p>}
           <p style={{ color: "#64748b", fontSize: 12 }}>Auto-infer = draft from your pages/profile for review — save via Appearance tab before it becomes authoritative.</p>
         </div>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>PDF attach (text or scanned)</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Attach a PDF file. Text PDFs ingest directly; scanned/image PDFs are read with OCR when a Gemini key is configured, otherwise you get a clear message instead of garbage text. Max 20 MB.</p>
+        <input
+          type="file"
+          accept="application/pdf,.pdf"
+          disabled={!api || !botId}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (!f || !api) return;
+            if (f.size > 20 * 1024 * 1024) { void run("ingest", async () => { throw new Error("PDF over 20 MB limit"); }); return; }
+            const reader = new FileReader();
+            reader.onload = () => {
+              const dataUrl = String(reader.result ?? "");
+              const b64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+              void ingest("pdf", b64);
+            };
+            reader.readAsDataURL(f);
+            e.target.value = "";
+          }}
+        />
       </Card>
       <Card>
         <h3 style={{ marginTop: 0 }}>Recent jobs</h3>

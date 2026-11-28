@@ -20,6 +20,68 @@ export const EMBEDDING_MODEL = "gemini-embedding-2";
 export const EMBEDDING_DIMENSIONS = 768;
 export const CHAT_MODEL = "gemini-3.5-flash-lite";
 
+/** Provider-neutral OCR interface — only package allowed to import the Gemini SDK (later). */
+export interface OcrProvider {
+  extractText(pdfBytes: Uint8Array): Promise<string>;
+}
+
+/** Local default: no OCR engine bundled, so scanned PDFs are reported, never silently mangled. */
+export class FakeOcrProvider implements OcrProvider {
+  async extractText(): Promise<string> {
+    return "";
+  }
+}
+
+const OCR_PROMPT =
+  "Extract all readable text from this PDF document. Return plain text only, preserving reading order. If a page has no readable text, skip it.";
+
+interface GeminiContentResponse {
+  candidates?: { content?: { parts?: { text?: string }[] } }[];
+  error?: { message?: string };
+}
+
+/**
+ * Gemini REST OCR (no extra deps — plain fetch). Used only for scanned/image PDFs
+ * when a key is configured; text PDFs never reach it. Paid calls happen only here
+ * and only on explicit client ingest of a scanned document.
+ */
+export class GeminiOcrProvider implements OcrProvider {
+  constructor(
+    private readonly apiKey: string,
+    private readonly model = "gemini-2.5-flash",
+    private readonly fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  async extractText(pdfBytes: Uint8Array): Promise<string> {
+    const res = await this.fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: OCR_PROMPT },
+                { inlineData: { mimeType: "application/pdf", data: Buffer.from(pdfBytes).toString("base64") } },
+              ],
+            },
+          ],
+        }),
+      },
+    );
+    if (!res.ok) throw new Error(`ocr failed: ${res.status}`);
+    const body = (await res.json()) as GeminiContentResponse;
+    if (body.error) throw new Error(`ocr failed: ${body.error.message}`);
+    const text = (body.candidates ?? [])
+      .flatMap((c) => c.content?.parts ?? [])
+      .map((p) => p.text ?? "")
+      .join("\n")
+      .trim();
+    return text;
+  }
+}
+
 function isGreetingLike(text: string): boolean {
   const t = text.trim().toLowerCase();
   return /^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there)[\s!.,?]*$/i.test(t);
@@ -81,26 +143,54 @@ function isOverviewQuestion(text: string): boolean {
   return /what is this website|tell me about.*website|overview|what does.*(site|website|organization|company).*do|what.*this.*about/i.test(text);
 }
 
-function detectTopics(knowledge: string): string[] {
-  const topics: string[] = [];
-  if (/project|portfolio/i.test(knowledge)) topics.push("Projects");
-  if (/experience|career|worked/i.test(knowledge)) topics.push("Experience");
-  if (/stack|tool|skill|tech/i.test(knowledge)) topics.push("Stack & tools");
-  if (/about|background|education|bio/i.test(knowledge)) topics.push("About");
-  if (/service/i.test(knowledge)) topics.push("Services");
-  if (/product|item|shop|store/i.test(knowledge)) topics.push("Products");
-  if (/course|admission|university|college/i.test(knowledge)) topics.push("Courses & admissions");
-  if (/price|cost|fee|pricing/i.test(knowledge)) topics.push("Pricing");
-  if (/contact|support|email|phone/i.test(knowledge)) topics.push("Contact");
-  return topics;
+/** Generic English + site-boilerplate stopwords for topic extraction. */
+const TOPIC_STOPWORDS = new Set(
+  ("a,an,the,and,or,but,for,nor,so,yet,at,by,from,of,on,to,in,into,with,about,as,is,are,was,were,be,been,being,have,has,had,do,does,did,will,would,can,could,should,may,might,must,shall,it,its,this,that,these,those,you,your,we,our,they,their,them,he,she,his,her,him,our,us,what,which,who,whom,how,when,where,why,not,no,yes,all,any,each,more,most,other,some,such,only,own,same,than,too,very,just,also,well,even,still,already,here,there,now,today,every,per,via,etc,eg,ie,website,site,sites,webpage,page,pages,home,homepage,menu,click,read,learn,view,show,find,explore,welcome,hello,hi,overview,introduction,intro,summary,colophon," +
+    "lorem,ipsum,dolor,sit,amet,example,examples,test,demo,placeholder,sample,null,undefined,true,false,com,org,net,www,http,https,html")
+    .split(","),
+);
+
+/**
+ * Universal site-section vocabulary — common concepts across e-commerce, education,
+ * healthcare, SaaS, corporate, news, and portfolio sites. A term only becomes a
+ * topic when it actually occurs in the site's own knowledge (frequency-weighted),
+ * so nothing is ever suggested for a site that doesn't have it.
+ */
+const SECTION_VOCAB = new Set(
+  ("project,portfolio,work,experience,career,skill,stack,tech,technology,service,product,pricing,price,cost,fee,about,contact,team,blog,news,article,event,course,admission,education,university,college,school,degree,eligibility,enroll,enrollment,tuition,syllabus,faculty,health,care,doctor,patient,appointment,clinic,hospital,shop,store,item,order,delivery,return,refund,policy,warranty,feature,integration,setup,guide,tutorial,docs,documentation,support,help,community,forum,sale,menu,hours,location,address,mission,review,testimonial,research,publication,job,hiring,mission,partner,client,testimonial,award,press,update,announcement,tour,gallery,exhibit,collection,program,initiative,report,insight,solution,platform,software,app,download,company,business,organization,history,story,founder,bio,background")
+    .split(","),
+);
+
+/**
+ * Data-driven topic extraction — no per-industry code. Distinctive terms come
+ * purely from the site's own text (frequency + section-vocabulary boost).
+ */
+export function extractKeyTopics(text: string, max = 5): string[] {
+  const counts = new Map<string, { count: number; first: number }>();
+  const tokens = text.toLowerCase().split(/[^a-z0-9]+/);
+  tokens.forEach((t, i) => {
+    if (t.length < 4 || /^\d+$/.test(t) || TOPIC_STOPWORDS.has(t)) return;
+    const cur = counts.get(t);
+    if (cur) cur.count += 1;
+    else counts.set(t, { count: 1, first: i });
+  });
+  const ranked = [...counts.entries()]
+    .map(([term, v]) => ({ term, score: v.count + (SECTION_VOCAB.has(term) ? 2 : 0), first: v.first }))
+    .sort((a, b) => b.score - a.score || a.first - b.first);
+  // Prefer distinctive terms (repeated or section-like); fall back to the
+  // site's own leading words for short texts so every site still gets topics.
+  const strong = ranked.filter((s) => s.score >= 2);
+  return (strong.length ? strong : ranked)
+    .slice(0, max)
+    .map((s) => s.term.charAt(0).toUpperCase() + s.term.slice(1));
 }
 
-/** Structured overview: who/what the site is + the topics it covers. Generic — topics come from the knowledge itself. */
+/** Structured overview: who/what the site is + data-driven topics. Generic — topics come from the knowledge itself. */
 function buildOverviewReply(cleaned: string): string {
   let first = cleaned.split(/(?<=[.!?])\s+/).find((s) => s.trim().length > 20) ?? cleaned.slice(0, 160);
   first = first.trim();
   if (first.length > 240) first = `${first.slice(0, 237).replace(/\s+\S*$/, "")}…`;
-  const topics = detectTopics(cleaned);
+  const topics = extractKeyTopics(cleaned, 5);
   let out = `Based on approved knowledge:\n\n${first.trim()}`;
   if (topics.length) {
     out += `\n\nOn this site you can explore:\n${topics.map((t) => `- ${t}`).join("\n")}`;

@@ -34,7 +34,7 @@ export default function App() {
   });
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
   const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } catch { return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } });
-  const [tab, setTab] = useState<"queue" | "clients" | "bots" | "alerts" | "kill">("queue");
+  const [tab, setTab] = useState<"queue" | "clients" | "bots" | "alerts" | "kill" | "branding">("queue");
   const [out, setOut] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState("recorded decision");
@@ -153,7 +153,7 @@ export default function App() {
       </header>
       <div style={{ display: "flex", maxWidth: 1080, margin: "0 auto" }}>
         <nav style={{ width: 170, padding: "16px 8px 16px 20px", display: "flex", flexDirection: "column", gap: 4 }}>
-          {(["queue", "clients", "bots", "alerts", "kill"] as const).map((t) => (
+          {(["queue", "clients", "bots", "alerts", "kill", "branding"] as const).map((t) => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -164,7 +164,7 @@ export default function App() {
                 background: tab === t ? "#dbeafe" : "transparent", fontWeight: tab === t ? 700 : 400,
               }}
             >
-              {t === "queue" ? "Requests" : t === "clients" ? "Clients" : t === "bots" ? "Bots" : t === "alerts" ? "Usage alerts" : "Kill switches"}
+              {t === "queue" ? "Requests" : t === "clients" ? "Clients" : t === "bots" ? "Bots" : t === "alerts" ? "Usage alerts" : t === "kill" ? "Kill switches" : "Branding"}
             </button>
           ))}
         </nav>
@@ -199,6 +199,7 @@ export default function App() {
           {tab === "bots" && <BotsTab api={api} reason={reason} setReason={setReason} run={run} />}
           {tab === "alerts" && <AlertsTab api={api} run={run} />}
           {tab === "kill" && <KillTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "branding" && <BrandingTab api={api} run={run} />}
         </main>
       </div>
     </div>
@@ -579,6 +580,64 @@ function KillTab({ api, reason, setReason, run }: {
         <label>Text<br /><input value={wmText} onChange={(e) => setWmText(e.target.value)} size={40} placeholder="Powered by RAGbot" /></label><br /><br />
         <label>Link (optional)<br /><input value={wmLink} onChange={(e) => setWmLink(e.target.value)} size={50} placeholder="https://yourbrand.com" /></label><br /><br />
         <button disabled={!api || !wmText.trim()} onClick={() => run("wm-save", () => api!.setWatermark(wmText.trim(), wmLink.trim() || null)).then(() => refreshWm())}>Save watermark</button>
+      </Card>
+    </div>
+  );
+}
+
+function BrandingTab({ api, run }: {
+  api: ReturnType<typeof createConsole> | null;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+}) {
+  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
+  const [loaded, setLoaded] = useState(false);
+  async function load() {
+    if (!api) return;
+    const r = (await run("appearance-get", () => api!.getGlobalAppearance())) as unknown as { appearance: typeof draft } | undefined;
+    if (r?.appearance) {
+      const a = r.appearance as unknown as Record<string, string | boolean | null>;
+      setDraft({
+        displayName: (a.displayName as string) ?? "",
+        welcomeMessage: (a.welcomeMessage as string) ?? "",
+        brandColor: (a.brandColor as string) ?? "",
+        tone: (a.tone as string) ?? "",
+        instructions: (a.instructions as string) ?? "",
+        placement: (a.placement as string) ?? "bottom-right",
+        startersEnabled: a.startersEnabled ?? true,
+        visibility: a.visibility ?? true,
+      } as typeof draft);
+      setLoaded(true);
+    }
+  }
+  useEffect(() => { void load(); }, [api]);
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Branding — global appearance for all bots</h2>
+      <Card>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Provider-wide defaults applied to every bot widget. A client's per-bot Appearance (when you enable advanced branding for that bot) overrides these. Leave blank to keep built-in defaults.</p>
+        {!loaded ? <p style={{ color: "#64748b" }}>Loading…</p> : (
+          <>
+            <label>Display name<br /><input value={draft.displayName} onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} size={40} placeholder="e.g. Acme Help" /></label><br /><br />
+            <label>Welcome message<br /><input value={draft.welcomeMessage} onChange={(e) => setDraft({ ...draft, welcomeMessage: e.target.value })} size={60} placeholder="Hi! How can I help?" /></label><br /><br />
+            <label>Brand color (hex)<br /><input value={draft.brandColor} onChange={(e) => setDraft({ ...draft, brandColor: e.target.value })} size={12} placeholder="#1d4ed8" /></label><br /><br />
+            <label>Tone<br /><select value={draft.tone} onChange={(e) => setDraft({ ...draft, tone: e.target.value })}><option value="">default</option><option value="friendly">friendly</option><option value="professional">professional</option><option value="concise">concise</option></select></label><br /><br />
+            <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
+            <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} /></label><br /><br />
+            <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} /> Show conversation starters</label><br /><br />
+            <label><input type="checkbox" checked={draft.visibility} onChange={(e) => setDraft({ ...draft, visibility: e.target.checked })} /> Widget visible</label><br /><br />
+            <button disabled={!api} onClick={() => run("appearance-save", () => api!.setGlobalAppearance({
+              displayName: draft.displayName || null,
+              welcomeMessage: draft.welcomeMessage || null,
+              brandColor: draft.brandColor || null,
+              tone: draft.tone || null,
+              instructions: draft.instructions || null,
+              placement: draft.placement,
+              startersEnabled: draft.startersEnabled,
+              visibility: draft.visibility,
+            })).then(() => load())}>Save global appearance</button>{" "}
+            <label style={{ color: "#64748b", fontSize: 12 }}>Clear a field (save empty) to fall back to built-in defaults.</label>
+          </>
+        )}
       </Card>
     </div>
   );

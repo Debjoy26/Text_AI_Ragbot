@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMBEDDING_DIMENSIONS, FakeLlmProvider } from "./index.js";
+import { EMBEDDING_DIMENSIONS, FakeLlmProvider, FakeOcrProvider, GeminiOcrProvider, extractKeyTopics } from "./index.js";
 
 describe("fake llm provider", () => {
   it("embeds at pinned dimensions deterministically", async () => {
@@ -20,6 +20,34 @@ describe("fake llm provider", () => {
     const llm = new FakeLlmProvider();
     expect((await llm.moderate("please blockme")).blocked).toBe(true);
     expect((await llm.moderate("hello")).blocked).toBe(false);
+  });
+
+  it("extracts topics from the site's own words, not a fixed list", () => {
+    const shopText = "Acme Store sells eco-friendly bottles and bags. Products include water bottles. Prices start at $10. Services: fast delivery.";
+    const shop = extractKeyTopics(shopText, 4);
+    expect(shop.length).toBeGreaterThan(0);
+    // Every topic must actually occur in the site's own text (grounded, never invented)
+    for (const t of shop) expect(shopText.toLowerCase()).toContain(t.toLowerCase());
+    // Repeated words win purely on frequency
+    expect(shop).toContain("Bottles");
+    const uni = extractKeyTopics("Greenfield University offers BSc Computer Science. Eligibility requires a diploma. Fees $5000 per year.", 4);
+    expect(uni).toContain("Eligibility");
+    // No site-specific hardcoding: unknown domains yield their own words
+    const misc = extractKeyTopics("Harbor Marina rents kayaks and paddleboards by the hour. Life jackets included.", 4);
+    expect(misc.length).toBeGreaterThan(0);
+    expect(misc).toContain("Kayaks");
+  });
+
+  it("fake OCR reports empty (local has no engine) and Gemini OCR parses REST text", async () => {
+    expect(await new FakeOcrProvider().extractText()).toBe("");
+    const seen: unknown[][] = [];
+    const fetchImpl = (async (url: unknown) => {
+      seen.push([url]);
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "scanned hello" }] } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const out = await new GeminiOcrProvider("k", "m", fetchImpl).extractText(new Uint8Array([1, 2, 3]));
+    expect(out).toBe("scanned hello");
+    expect(String(seen[0]?.[0])).toContain("m:generateContent");
   });
 
   it("structures overview answers and never leaks UI noise or prompt instructions", async () => {

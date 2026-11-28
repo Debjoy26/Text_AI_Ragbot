@@ -5,7 +5,7 @@ import {
   MAX_DOCS_PER_TENANT,
   MAX_DOC_BYTES,
 } from "@ragbot/shared";
-import { FakeLlmProvider } from "@ragbot/llm";
+import { FakeLlmProvider, FakeOcrProvider, GeminiOcrProvider, type OcrProvider } from "@ragbot/llm";
 import { authenticateClient } from "./auth.js";
 import { assertTenantKeyUsable } from "./apikeys.js";
 import { audit } from "./tenant.js";
@@ -21,6 +21,22 @@ import {
 export interface KnowledgeDeps {
   embedder?: Embedder;
   fetchImpl?: typeof fetch;
+  ocrProvider?: OcrProvider;
+}
+
+/**
+ * A PDF is treated as scanned (image-only) when its raw bytes carry almost no
+ * printable text — e.g. pages are embedded images. Domain-agnostic: pure byte
+ * heuristic, no assumptions about producer or layout.
+ */
+export function isProbablyScannedPdf(bytes: Uint8Array, extractedText: string): boolean {
+  const sample = extractedText.slice(0, 8000);
+  const printable = (sample.match(/[\x09\x0A\x0D\x20-\x7E]/g) || []).length;
+  const ratio = sample.length === 0 ? 0 : printable / sample.length;
+  const hasBinaryStreams = /\/Image\b|\/XObject|\/DCTDecode|\/JPXDecode|\/CCITTFaxDecode/.test(
+    Buffer.from(bytes.subarray(0, 65536)).toString("latin1"),
+  );
+  return ratio < 0.7 || (hasBinaryStreams && printable < 200);
 }
 
 /** P2 knowledge routes per docs/API_AND_EVENT_CONTRACTS.md (in-memory; PG+pgvector from staging). */
@@ -148,7 +164,8 @@ export function registerKnowledge(
           });
         }
       } else {
-        // pdf: base64 bytes; enforce %PDF magic. Text extraction lib lands with staging.
+        // pdf: base64 bytes; enforce %PDF magic. Text PDFs extract inline;
+        // scanned/image PDFs go through OCR (Gemini when a key is configured).
         let bytes: Buffer;
         try {
           bytes = Buffer.from(parsed.data.content, "base64");
@@ -158,7 +175,27 @@ export function registerKnowledge(
         if (bytes.subarray(0, 4).toString() !== "%PDF") {
           return reply.status(400).send({ code: "bad_request", message: "not a PDF" });
         }
-        text = bytes.toString("utf8");
+        const rawText = bytes.toString("utf8");
+        if (!isProbablyScannedPdf(bytes, rawText)) {
+          text = rawText;
+        } else {
+          const ocr =
+            deps.ocrProvider ??
+            (process.env.GEMINI_API_KEY ? new GeminiOcrProvider(process.env.GEMINI_API_KEY) : new FakeOcrProvider());
+          let ocrText = "";
+          try {
+            ocrText = (await ocr.extractText(new Uint8Array(bytes))).trim();
+          } catch {
+            ocrText = "";
+          }
+          if (!ocrText) {
+            return reply.status(422).send({
+              code: "ocr_unavailable",
+              message: "This looks like a scanned/image PDF with no embedded text. Attach a text PDF, or configure a Gemini API key so scanned pages can be read with OCR.",
+            });
+          }
+          text = ocrText;
+        }
       }
       const job = await ingestDocument(store, embedder, {
         jobId: randomUUID(),

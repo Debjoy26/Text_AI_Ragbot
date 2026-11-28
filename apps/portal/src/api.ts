@@ -92,7 +92,7 @@ export function createClient(apiBase: string, token: string) {
   bots: () =>
     call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/c/bots`),
   websiteConfig: (botId: string) =>
-    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
+    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
   updateWebsiteConfig: (botId: string, config: Record<string, unknown>) =>
     call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } }>(`/c/config`, {
       method: "PUT",

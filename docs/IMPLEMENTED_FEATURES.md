@@ -1,6 +1,6 @@
 # Implemented Features — RAGbot (updated 28 Nov 2026)
 
-> One universal engine, many website-specific assistants. All features below are **implemented and verified** `main: 881750b` (`pnpm -r lint` 8/8, `pnpm test` 116/116). Domain-agnostic — no `slug/title` hardcode.
+> One universal engine, many website-specific assistants. All features below are **implemented and verified** (`pnpm -r build` clean, `pnpm -r lint` 8/8, `pnpm test` green: server 125, llm 6, widget 13, db 26, shared 14). Domain-agnostic — no per-site hardcode anywhere.
 
 ## 1. Universal Website Intelligence (§2, §12)
 * Tenant-isolated retrieval `searchActive(tenantId,botId)` `apps/server/src/rag.ts:345` + `citationsValid()` + RLS `SET LOCAL app.tenant_id` `packages/db/src/pg.ts:28`
@@ -46,10 +46,21 @@
 * Tenant isolation app predicates + RLS `SET LOCAL` session pooler `pg.ts:28`; cross-tenant tests `rag.test.ts:188` + `raw-leak.test.ts` 4 tests + `suggestions.test.ts`.
 * `preModerate()` `safety.ts:25` `ignore previous instructions`/`blockme`, `redactPii()`, `textContent` not `innerHTML` `ui.ts:126`, prompt injection treated as untrusted.
 
-## 8. Deployment `render.yaml:14` `plan: starter` (no sleep) `healthCheckPath: /health` + `STORE_BACKEND=pg` + `Backend.hydrate()` cold-start fix; `pnpm -r lint` 8/8 `pnpm test` 116/116.
+## 8. Deployment `render.yaml:14` `plan: starter` (no sleep) `healthCheckPath: /health` + `STORE_BACKEND=pg` + `Backend.hydrate()` cold-start fix; `pnpm -r build` clean, `pnpm -r lint` 8/8, `pnpm test` green (server 125, llm 6, widget 13).
 
 ## 9. 7-site matrix (§21 harness, not product code)
 * `apps/server/src/matrix.test.ts:1` — same engine across e-commerce/university/healthcare/SaaS/corporate/news/portfolio synthetic sites; asserts per-tenant overview retrieval, isolation (`jobId` never crosses), `isValidOutput` no raw leak. Proves universal architecture + website-specific answers without per-site branches.
+
+## 10. Data-driven intelligence (no portfolio-specific code)
+* Topic extraction `extractKeyTopics()` `packages/llm/src/index.ts` — frequency + universal section-vocabulary boost over the site's own words; a topic only surfaces when it actually occurs in that tenant's knowledge. Used by the fake provider's structured overviews (`On this site you can explore: …`) and by server `generateFollowUpSuggestions()` (`Tell me more about {topic}?` rotation), so suggestions are always grounded in the retrieved hits — never a fixed label list.
+* UI-noise stripping `stripUiNoise()` (server `index.ts` + llm package) removes result counts, empty-filter complaints, copy/colophon crumbs, numbered nav fragments while preserving real content; system prompt keeps instructions before the knowledge block and the fake cuts at any `Guidance:` marker so prompt text can never leak into answers.
+* Widget opens only on bubble click (`ui.ts` hides every non-`expanded` panel state).
+
+## 11. PDF attach with scanned OCR
+* Portal Knowledge tab has a PDF file picker (20 MB cap) → base64 `POST /c/ingest {source:"pdf"}`; `knowledge.ts` validates `%PDF`, extracts text inline, and detects image-only scans (`isProbablyScannedPdf()` — printable-ratio + binary-stream heuristics, domain-agnostic). Scanned PDFs go through `OcrProvider` (`@ragbot/llm`: `FakeOcrProvider` locally returns empty with a clear `422 ocr_unavailable` message; `GeminiOcrProvider` uses the REST `generateContent` endpoint, no extra deps, only on explicit client ingest when `GEMINI_API_KEY` is set).
+
+## 12. Provider global appearance for all bots
+* Migration `010_global_appearance.sql` (single row, RLS read-open, service-role writes). Server `GET/POST /p/appearance` (`websiteConfig.ts`) + `mirrorGlobalAppearance()`/`hydrate` (`backend.ts`). Effective config = built-in defaults ← provider global ← per-bot (client) config; public `/m/:botId/config` and the chat prompt both consume the merged result. Console has a dedicated **Branding** tab with the global form; per-bot overrides stay in Bots → Branding (provider-gated). Widget needed no change (reads merged config). Basic defaults still apply when nothing is set.
 
 ## Not yet (optional per your notes)
 * Verify domain automated — manual origins only.

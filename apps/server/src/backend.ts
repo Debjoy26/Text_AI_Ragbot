@@ -247,20 +247,29 @@ export class Backend {
         if (w) this.stores.watermark = { text: String(w.text), link: w.link ? String(w.link) : null };
       } catch {}
       try {
+        const gaRes = await this.pg.pool.query(`SELECT display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility FROM global_appearance WHERE id = 1`);
+        const ga = (gaRes.rows as Record<string, unknown>[])[0];
+        if (ga) {
+          this.stores.globalAppearance = {
+            displayName: ga.display_name ? String(ga.display_name) : null,
+            welcomeMessage: ga.welcome_message ? String(ga.welcome_message) : null,
+            brandColor: ga.brand_color ? String(ga.brand_color) : null,
+            tone: ga.tone ? (String(ga.tone) as never) : null,
+            instructions: ga.instructions ? String(ga.instructions) : null,
+            placement: ga.placement ? (String(ga.placement) as never) : null,
+            startersEnabled: ga.starters_enabled == null ? null : Boolean(ga.starters_enabled),
+            visibility: ga.visibility == null ? null : Boolean(ga.visibility),
+          };
+        }
+      } catch {}
+      try {
         const wdRes = await this.pg.pool.query(`SELECT bot_id, enabled FROM watermark_override`);
         for (const row of (wdRes.rows as Record<string, unknown>[])) {
           if ((row as Record<string, unknown>).enabled === false) {
             this.stores.watermarkDisabled.add(String((row as Record<string, unknown>).bot_id));
           }
         }
-      } catch {
-        try {
-          const legacy = await this.pg.pool.query(`SELECT bot_id FROM watermark_disabled`);
-          for (const row of (legacy.rows as Record<string, unknown>[])) {
-            this.stores.watermarkDisabled.add(String((row as Record<string, unknown>).bot_id));
-          }
-        } catch {}
-      }
+      } catch {}
     } catch (err) {
       console.error("hydrate failed (non-fatal, starting with empty memory):", err);
     }
@@ -658,6 +667,21 @@ export class Backend {
       }
     } catch (err) {
       console.error("hydrateAudit failed (non-fatal):", err);
+    }
+  }
+
+  /** Persist provider-wide appearance defaults when on PG (memory stays the read model). */
+  async mirrorGlobalAppearance(cfg: Record<string, unknown>): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await this.pg.pool.query(
+        `INSERT INTO global_appearance (id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility, updated_at)
+         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, now())
+         ON CONFLICT (id) DO UPDATE SET display_name = $1, welcome_message = $2, brand_color = $3, tone = $4, instructions = $5, placement = $6, starters_enabled = $7, visibility = $8, updated_at = now()`,
+        [cfg.displayName ?? null, cfg.welcomeMessage ?? null, cfg.brandColor ?? null, cfg.tone ?? null, cfg.instructions ?? null, cfg.placement ?? null, cfg.startersEnabled ?? null, cfg.visibility ?? null],
+      );
+    } catch (err) {
+      console.error("mirrorGlobalAppearance failed (non-fatal):", err);
     }
   }
 
