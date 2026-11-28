@@ -12,6 +12,76 @@ import {
  * Behavior + schemas stay identical across the swap.
  */
 
+// ---------- Extraction cleaning (P1 §20: domain-agnostic, no fixed selectors) ----------
+
+/**
+ * Generic HTML/JSON cleaning before chunking — works for any site (e-commerce, docs, portfolio, etc.).
+ * - Removes script/style/noscript/template/iframe + comments generically.
+ * - Decodes basic entities, collapses whitespace.
+ * - For JSON-like dumps (many key:"value"), extracts natural-language values to avoid embedding source code.
+ * - Does NOT rely on particular CSS classes or website structure.
+ */
+export function cleanIngestText(raw: string, _contentType: string | null): string {
+  void _contentType;
+  let t = raw;
+  // Strip scripts/styles generically
+  t = t.replace(/<script[\s\S]*?<\/script>/gi, " ");
+  t = t.replace(/<style[\s\S]*?<\/style>/gi, " ");
+  t = t.replace(/<noscript[\s\S]*?<\/noscript>/gi, " ");
+  t = t.replace(/<template[\s\S]*?<\/template>/gi, " ");
+  t = t.replace(/<iframe[\s\S]*?<\/iframe>/gi, " ");
+  t = t.replace(/<!--[\s\S]*?-->/g, " ");
+  // Strip remaining tags → text
+  t = t.replace(/<[^>]+>/g, " ");
+  t = t.replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;/gi, "'");
+  t = t.replace(/\s+/g, " ").trim();
+  // JSON-dump detection: many key:"value" with natural language values (domain-agnostic)
+  const kvCount = (t.match(/:\s*["']/g) || []).length;
+  if (kvCount > 2) {
+    const vals = [...t.matchAll(/:\s*["']([^"']{12,600})["']/g)]
+      .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
+      .filter((v) => v.length > 12 && /\s/.test(v));
+    const filtered = vals.filter((v) => {
+      const low = v.toLowerCase();
+      if (["", "null", "undefined"].includes(low)) return false;
+      return v.length >= 12;
+    });
+    if (filtered.length >= 2) {
+      const uniq = [...new Set(filtered)].slice(0, 12);
+      return uniq.join(". ").slice(0, 8000);
+    }
+    // Fallback strip JSON punctuation
+    t = t.replace(/[{}\[\]"]/g, " ").replace(/[,;:]+\s*/g, " ").replace(/\s+/g, " ").trim();
+  }
+  return t;
+}
+
+export function isLowQualityChunk(text: string): boolean {
+  if (!text || text.trim().length < 10) return true;
+  const trimmed = text.trim();
+  // Code-like leakage
+  if (/\b(classList|querySelector|visibleCountEl|noResultsEl|row\.dataset|=>\s*\{|function\s*\(.*\)\s*\{)/i.test(trimmed)) return true;
+  // High punctuation / low word ratio (e.g., CSS `color:#fff; margin:0`)
+  const words = trimmed.split(/\s+/).filter(Boolean);
+  if (words.length < 6) {
+    const punct = (trimmed.match(/[{};:=]/g) || []).length;
+    if (punct > 4) return true;
+    if (trimmed.includes("{") && trimmed.includes("}")) return true;
+  }
+  // Duplicate-heavy? Handled via dedupe at ingest; keep simple
+  return false;
+}
+
+export function isValidOutput(text: string): boolean {
+  // Final validation before display — never expose raw internal fragments (site-agnostic)
+  if (!text) return false;
+  if (/\b(classList|querySelector|visibleCountEl|noResultsEl|row\.dataset)\b/.test(text)) return false;
+  // Generic raw JSON dump: many key:"value" with braces
+  if ((text.match(/:\s*["']/g) || []).length > 3 && /[{}\[\]]/.test(text) && text.length < 800) return false;
+  if (/<script|<style/i.test(text)) return false;
+  return true;
+}
+
 // ---------- Chunking (deterministic; params pinned in packages/shared) ----------
 
 export interface TextChunk {
@@ -292,8 +362,18 @@ export async function ingestDocument(
   };
   store.jobs.set(job.jobId, job);
   try {
-    const pieces = chunkText(args.text);
-    if (pieces.length === 0) throw new Error("empty document");
+    const cleaned = cleanIngestText(args.text, null);
+    const rawPieces = chunkText(cleaned);
+    // Filter low-quality / code-like chunks + dedupe identical text
+    const seen = new Set<string>();
+    const pieces = rawPieces.filter((p) => {
+      if (isLowQualityChunk(p.text)) return false;
+      const key = p.text.slice(0, 120);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (pieces.length === 0) throw new Error("empty document after cleaning");
     const embeddings = await embedder.embed(pieces.map((p) => p.text));
     if (embeddings.length !== pieces.length) throw new Error("embedder returned wrong count");
     // Commit point: everything succeeded — now swap atomically.

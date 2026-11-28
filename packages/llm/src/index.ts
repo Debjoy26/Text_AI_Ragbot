@@ -58,7 +58,7 @@ function humanizeGeneric(text: string): string {
   // Domain-agnostic: never assume portfolio/e-commerce/etc. keys.
   // Strip HTML, then if JSON-like key:"value" noise exists, keep only natural-language values.
   const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  const kvCount = (cleaned.match(/["']\s*:\s*["']/g) || []).length;
+  const kvCount = (cleaned.match(/:\s*["']/g) || []).length;
   if (kvCount > 1) {
     const values = [...cleaned.matchAll(/:\s*["']([^"']{12,500})["']/g)]
       .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())

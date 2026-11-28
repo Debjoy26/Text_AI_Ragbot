@@ -34,7 +34,7 @@ import { Breaker } from "./resilience.js";
 import { UsageLedger } from "./usage.js";
 import { assertTenantKeyUsable } from "./apikeys.js";
 import { Backend, type PgContext } from "./backend.js";
-import { citationsValid, estimateTokens, searchActive } from "./rag.js";
+import { citationsValid, estimateTokens, isValidOutput, searchActive } from "./rag.js";
 import { NO_ANSWER_MESSAGE, preModerate, redactPii } from "./safety.js";
 import { createStores, pushUnanswered, type Stores } from "./store.js";
 import { startJobs } from "./jobs.js";
@@ -86,7 +86,7 @@ function isCodeLike(text: string): boolean {
 function humanizeForPrompt(text: string): string {
   // Domain-agnostic generic cleaner: no slug/title/etc. hardcode — works for any site (e-commerce, docs, portfolio, etc.)
   const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  const kvCount = (cleaned.match(/["']\s*:\s*["']/g) || []).length;
+  const kvCount = (cleaned.match(/:\s*["']/g) || []).length;
   if (kvCount > 1) {
     const values = [...cleaned.matchAll(/:\s*["']([^"']{12,500})["']/g)]
       .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
@@ -514,6 +514,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     const outBlocked = preModerate(text);
     if (outBlocked.blocked) {
+      text = NO_ANSWER_MESSAGE;
+      citations = [];
+    }
+    // Final output validation — never expose raw internal data (§20)
+    if (!isValidOutput(text)) {
       text = NO_ANSWER_MESSAGE;
       citations = [];
     }

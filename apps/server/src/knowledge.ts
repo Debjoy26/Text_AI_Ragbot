@@ -10,6 +10,7 @@ import { authenticateClient } from "./auth.js";
 import { assertTenantKeyUsable } from "./apikeys.js";
 import { audit } from "./tenant.js";
 import {
+  cleanIngestText,
   fetchTextWithGuards,
   ingestDocument,
   KnowledgeStore,
@@ -72,7 +73,7 @@ export function registerKnowledge(
           const fetched = await fetchTextWithGuards(parsed.data.content, {
             fetchImpl: deps.fetchImpl,
           });
-          text = fetched.text;
+          text = cleanIngestText(fetched.text, fetched.contentType);
         } catch {
           return reply.status(400).send({
             code: "fetch_blocked",
