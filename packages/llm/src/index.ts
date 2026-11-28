@@ -102,7 +102,7 @@ function isSmallTalkLike(text: string): boolean {
 function smallTalkReplyFake(text: string): string {
   const t = text.trim().toLowerCase();
   if (/how are you|how r u|how's it going|what's up|wassup/i.test(t)) {
-    return "I'm doing well, thanks for asking! 😊 I'm here to help with questions about this site — ask me anything from the approved content and I'll share what I have. What would you like to know?";
+    return "I'm doing well, thanks for asking! 😊 How can I help you with this site today?";
   }
   if (/thanks|thank you|thx/i.test(t)) {
     return "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.";
@@ -111,9 +111,9 @@ function smallTalkReplyFake(text: string): string {
     return "Goodbye! 👋 Feel free to come back anytime you have a question about this site.";
   }
   if (/who are you|what are you|what is your name/i.test(t)) {
-    return "I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll help!";
+    return "Hi! I'm the assistant for this site — happy to help with anything about what's on here!";
   }
-  return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
+  return "Hi there! 👋 How can I help you with this site today?";
 }
 
 /**
@@ -185,19 +185,31 @@ export function extractKeyTopics(text: string, max = 5): string[] {
     .map((s) => s.term.charAt(0).toUpperCase() + s.term.slice(1));
 }
 
+/**
+ * Keep answers short and readable: first 1-2 sentences only, capped.
+ * Generic — works for any site type, no per-vertical hardcoding.
+ */
+function firstSentences(text: string, maxSentences = 2, maxChars = 280): string {
+  const parts = text.replace(/\s+/g, " ").trim().match(/[^.!?]+[.!?]+["']?|\S.+$/g) ?? [text];
+  let out = parts.slice(0, maxSentences).join(" ").trim();
+  if (out.length > maxChars) out = `${out.slice(0, maxChars).replace(/\s+\S*$/, "")}…`;
+  return out;
+}
+
 /** Structured overview: who/what the site is + data-driven topics. Generic — topics come from the knowledge itself. */
 function buildOverviewReply(cleaned: string): string {
   let first = cleaned.split(/(?<=[.!?])\s+/).find((s) => s.trim().length > 20) ?? cleaned.slice(0, 160);
-  first = first.trim();
-  if (first.length > 240) first = `${first.slice(0, 237).replace(/\s+\S*$/, "")}…`;
+  first = firstSentences(first.trim(), 2, 240);
   const topics = extractKeyTopics(cleaned, 5);
-  let out = `Based on approved knowledge:\n\n${first.trim()}`;
+  let out = `${first.trim()}`;
   if (topics.length) {
-    out += `\n\nOn this site you can explore:\n${topics.map((t) => `- ${t}`).join("\n")}`;
+    // Bold topics render nicely in the widget; topics themselves are data-driven, never hardcoded.
+    out += `\n\nOn this site you can explore:\n${topics.map((t) => `- **${t}**`).join("\n")}`;
   }
-  const detail = cleaned.slice(first.length).trim().slice(0, 400);
-  if (detail.length > 40) out += `\n\n${detail}`;
-  out += `\n\nWant more detail on any of these? Just ask!`;
+  const rest = cleaned.slice(first.length).trim();
+  const detail = rest.length > 40 ? firstSentences(rest, 2, 300) : "";
+  if (detail) out += `\n\n${detail}`;
+  out += `\n\nWant me to go deeper on any of these?`;
   return out;
 }
 
@@ -267,14 +279,15 @@ export class FakeLlmProvider implements LlmProvider {
         if (isOverviewQuestion(last.content)) {
           return buildOverviewReply(snippets.join(" "));
         }
-        // Structured rendering — headings + bullets, not raw JSON dump
-        // Keep knowledge verbatim but cleaned and sectioned for readability
+        // Structured rendering — short answer first, bullets for detail. Generic
+        // formatting only; site-type adaptation happens in the model prompt.
+        // The fake mimics the same shape so local previews look like production.
         if (snippets.length === 1) {
-          return `Based on approved knowledge:\n\n${snippets[0]}\n\nWant more detail on this? Just ask!`;
+          return `${firstSentences(snippets[0], 3, 420)}\n\nWant me to go deeper on this?`;
         }
-        // Multi-hit: synthesize a concise structured summary
-        const bullets = snippets.map((s) => `- ${s}`).join("\n");
-        return `Here's what I found based on approved knowledge:\n\n${bullets}\n\nLet me know which part you'd like to dive deeper into!`;
+        // Multi-hit: one crisp line per source, capped so the bubble stays readable
+        const bullets = snippets.slice(0, 3).map((s) => `- ${firstSentences(s, 2, 280)}`).join("\n");
+        return `Here's a quick overview:\n\n${bullets}\n\nWhich one would you like to explore?`;
       }
     }
     return `FAKE-REPLY::${last.content.slice(0, 120)}`;

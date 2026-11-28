@@ -33,10 +33,13 @@ const CSS = `
 .rb-head button { all: unset; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
 .rb-head button:focus-visible { outline: 2px solid #fff; }
 .rb-list { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-.rb-msg { padding: 8px 10px; border-radius: 8px; max-width: 85%; }
+.rb-msg { padding: 8px 10px; border-radius: 8px; max-width: 85%; white-space: pre-wrap; word-break: break-word; }
 .rb-msg[data-from="bot"] { background: #f3f4f6; align-self: flex-start; }
 .rb-msg[data-from="user"] { background: #dbeafe; align-self: flex-end; }
 .rb-msg[data-from="notice"] { background: #fef3c7; align-self: center; font-size: 13px; }
+.rb-msg strong { font-weight: 700; }
+.rb-bullet { display: flex; gap: 6px; margin: 2px 0; }
+.rb-bullet::before { content: "•"; flex-shrink: 0; }
 .rb-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e5e7eb; }
 .rb-form input { flex: 1; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; }
 .rb-form button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; }
@@ -61,6 +64,29 @@ export interface WidgetUI {
   setVisible: (visible: boolean) => void;
   setWatermark: (w: { text: string; link: string | null } | null) => void;
   destroy: () => void;
+}
+
+/**
+ * Minimal safe markdown for bot bubbles: **bold** + "- " bullets + line breaks.
+ * Escapes all HTML first so retrieved site content can never inject markup.
+ * Generic — no per-site-type hardcoding.
+ */
+export function renderRichText(raw: string): string {
+  const esc = raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  const bolded = esc.replace(/\*\*([^*][^*]*?)\*\*/g, "<strong>$1</strong>");
+  const lines = bolded.split(/\r?\n/);
+  return lines
+    .map((line) => {
+      const bullet = line.match(/^\s*[-•]\s+(.*)$/);
+      if (bullet) return `<div class="rb-bullet"><span>${bullet[1]}</span></div>`;
+      if (!line.trim()) return `<div style="height:6px"></div>`;
+      return `${line}<br>`;
+    })
+    .join("");
 }
 
 export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI {
@@ -133,7 +159,13 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
       const div = document.createElement("div");
       div.className = "rb-msg";
       div.setAttribute("data-from", from);
-      div.textContent = text;
+      // Visitors see formatted bubbles; user text stays plain. Bot/notice text
+      // allows only **bold** + "- " bullets — everything else is escaped.
+      if (from === "user") {
+        div.textContent = text;
+      } else {
+        div.innerHTML = renderRichText(text);
+      }
       list.appendChild(div);
       list.scrollTop = list.scrollHeight;
     },
