@@ -27,11 +27,11 @@ const PROFILE = {
   termsAcceptedAt: "2026-11-26T00:00:00.000Z",
 };
 
-async function botWithOrigin(app: ReturnType<typeof buildApp>) {
+async function botWithOrigin(app: ReturnType<typeof buildApp>, tenant = TENANT_A) {
   await app.inject({
     method: "POST",
     url: "/c/requests",
-    headers: { authorization: clientAuth(TENANT_A) },
+    headers: { authorization: clientAuth(tenant) },
     payload: {
       profile: PROFILE,
       intendedUse: null,
@@ -40,7 +40,7 @@ async function botWithOrigin(app: ReturnType<typeof buildApp>) {
       requestedPlan: null,
     },
   });
-  const req = [...app.stores.requests.values()].find((r) => r.tenantId === TENANT_A);
+  const req = [...app.stores.requests.values()].reverse().find((r) => r.tenantId === tenant && r.status === "pending");
   const approved = await app.inject({
     method: "POST",
     url: `/p/requests/${req?.id}/approve`,
@@ -51,7 +51,7 @@ async function botWithOrigin(app: ReturnType<typeof buildApp>) {
   await app.inject({
     method: "POST",
     url: `/c/bots/${provisioned.botId}/origins`,
-    headers: { authorization: clientAuth(TENANT_A) },
+    headers: { authorization: clientAuth(tenant) },
     payload: { origin: "example.com" },
   });
   const session = await app.inject({
@@ -178,6 +178,51 @@ describe("P4 enforcement", () => {
       payload: chatPayload(sessionToken, "hi", "aa0e8400-e29b-41d4-a716-446655440000"),
     });
     expect(resumed.statusCode).toBe(200);
+  });
+
+  it("bulk kill/restore suspends and revives selected bots with per-bot results", async () => {
+    const app = buildApp();
+    const first = await botWithOrigin(app);
+    const second = await botWithOrigin(app, "22222222-2222-2222-2222-222222222222");
+    const fake = "00000000-0000-0000-0000-000000000000";
+
+    const empty = await app.inject({
+      method: "POST", url: "/p/bots/kill-many", headers: { authorization: PROVIDER },
+      payload: { botIds: [], reason: "abuse", confirm: true },
+    });
+    expect(empty.statusCode).toBe(400);
+    const noConfirm = await app.inject({
+      method: "POST", url: "/p/bots/kill-many", headers: { authorization: PROVIDER },
+      payload: { botIds: [first.botId], reason: "abuse" },
+    });
+    expect(noConfirm.statusCode).toBe(400);
+
+    const killed = await app.inject({
+      method: "POST", url: "/p/bots/kill-many", headers: { authorization: PROVIDER },
+      payload: { botIds: [first.botId, second.botId, fake], reason: "abuse", confirm: true },
+    });
+    expect(killed.statusCode).toBe(200);
+    expect(killed.json().killed).toBe(2);
+    expect(killed.json().results).toHaveLength(3);
+    expect(app.stores.bots.get(first.botId)?.status).toBe("suspended");
+    expect(app.stores.bots.get(second.botId)?.status).toBe("suspended");
+    const blocked = await app.inject({
+      method: "POST", url: "/v/chat",
+      payload: chatPayload(first.sessionToken, "hi", "cc0e8400-e29b-41d4-a716-446655440000"),
+    });
+    expect(blocked.statusCode).toBe(403);
+
+    const restored = await app.inject({
+      method: "POST", url: "/p/bots/restore-many", headers: { authorization: PROVIDER },
+      payload: { botIds: [first.botId, second.botId], reason: "cleared" },
+    });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json().restored).toBe(2);
+    const revived = await app.inject({
+      method: "POST", url: "/v/chat",
+      payload: chatPayload(first.sessionToken, "hi again", "dd0e8400-e29b-41d4-a716-446655440000"),
+    });
+    expect(revived.statusCode).toBe(200);
   });
 
   it("moderates prompt-injection and redacts PII in audit trails", async () => {

@@ -98,6 +98,8 @@ export default function App() {
     revoked: "Bot revoked.",
     active: "Bot restored to active.",
     kill: "Kill switch engaged.",
+    "kill-many": "Selected bots suspended.",
+    "restore-many": "Selected bots restored.",
     status: "Public status checked.",
     subscription: "Subscription loaded.",
     "key-status": "Key status loaded.",
@@ -433,6 +435,7 @@ function BotsTab({ api, reason, setReason, run }: {
 }) {
   const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[]>([]);
   const [selected, setSelected] = useState("");
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
   async function refresh() {
     if (!api) return;
@@ -456,9 +459,21 @@ function BotsTab({ api, reason, setReason, run }: {
         <ReasonBox reason={reason} setReason={setReason} />{" "}
         <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
       </Card>
+      {items.length > 0 && (
+        <Card>
+          <p style={{ color: "#64748b", fontSize: 13 }}>Bulk action on {checked.size} selected bot(s). Kill suspends serving immediately; restore revives. Reason is audit-logged.</p>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button disabled={!api} onClick={() => setChecked(new Set(items.map((b) => b.botId)))}>Select all</button>
+            <button disabled={!api || checked.size === 0} onClick={() => setChecked(new Set())}>Clear</button>
+            <button disabled={!api || !reason || checked.size === 0} onClick={() => run("kill-many", () => api!.killMany([...checked], reason)).then(() => { setChecked(new Set()); return refresh(); })} style={{ background: "#b91c1c", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}>Kill selected ({checked.size})</button>
+            <button disabled={!api || !reason || checked.size === 0} onClick={() => run("restore-many", () => api!.restoreMany([...checked], reason)).then(() => { setChecked(new Set()); return refresh(); })}>Restore selected ({checked.size})</button>
+          </div>
+        </Card>
+      )}
       {items.map((b) => (
         <Card key={b.botId}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <input type="checkbox" aria-label={`Select ${b.publicWidgetId}`} checked={checked.has(b.botId)} onChange={(e) => setChecked((prev) => { const next = new Set(prev); if (e.target.checked) next.add(b.botId); else next.delete(b.botId); return next; })} />
             <strong>{b.publicWidgetId}</strong> <Badge value={b.status} />
             <button onClick={() => setSelected(b.botId)} disabled={selected === b.botId}>{selected === b.botId ? "Selected" : "Select"}</button>
             <code style={{ fontSize: 12 }}>{b.botId}</code>

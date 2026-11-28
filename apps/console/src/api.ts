@@ -35,6 +35,10 @@ export function createConsole(apiBase: string, token: string) {
       call(`/p/bots/${botId}/kill`, { method: "POST", body: JSON.stringify({ reason, confirm: true }) }),
     restore: (botId: string, reason: string) =>
       call(`/p/bots/${botId}/restore`, { method: "POST", body: JSON.stringify({ reason }) }),
+    killMany: (botIds: string[], reason: string) =>
+      call<{ results: { botId: string; ok: boolean }[]; killed: number }>(`/p/bots/kill-many`, { method: "POST", body: JSON.stringify({ botIds, reason, confirm: true }) }),
+    restoreMany: (botIds: string[], reason: string) =>
+      call<{ results: { botId: string; ok: boolean }[]; restored: number }>(`/p/bots/restore-many`, { method: "POST", body: JSON.stringify({ botIds, reason }) }),
     llmStop: (reason: string) =>
       call("/p/llm/stop", { method: "POST", body: JSON.stringify({ reason }) }),
     llmResume: () => call("/p/llm/resume", { method: "POST", body: JSON.stringify({}) }),

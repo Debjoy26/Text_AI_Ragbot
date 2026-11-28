@@ -842,13 +842,8 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         return reply.status(400).send({ code: "bad_request", message: "reason and confirm:true required" });
       }
       const botId = (req.params as { botId: string }).botId;
-      const bot = stores.bots.get(botId);
-      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
-      bot.status = "suspended";
-      const sub = stores.subscriptions.get(botId);
-      if (sub) sub.status = "suspended";
-      app.manifests.tombstone(botId, "suspended");
-      await app.backend.mirrorStatus(botId, bot.tenantId, "suspended", body.reason);
+      const r = await killOneBot(botId, body.reason);
+      if (!r.ok) return reply.status(404).send({ code: "not_found", message: "no such bot" });
       audit(ctx, "bot.kill", `bot:${botId}`, body.reason);
       return { botId, status: "suspended" };
     } catch (err) {
@@ -865,14 +860,82 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         return reply.status(400).send({ code: "bad_request", message: "reason is required" });
       }
       const botId = (req.params as { botId: string }).botId;
-      const bot = stores.bots.get(botId);
-      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
-      bot.status = "active";
-      const sub = stores.subscriptions.get(botId);
-      if (sub) sub.status = "active";
-      await app.backend.mirrorStatus(botId, bot.tenantId, "active", body.reason);
+      const r = await restoreOneBot(botId, body.reason);
+      if (!r.ok) return reply.status(404).send({ code: "not_found", message: "no such bot" });
       audit(ctx, "bot.restore", `bot:${botId}`, body.reason);
       return { botId, status: "active" };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  // Bulk kill/restore: selected bots or all-on-page. Same guards as single-bot
+  // (reason required, kill needs confirm:true). Per-bot results so one bad id
+  // never blocks the rest; every applied bot is audited individually.
+  async function killOneBot(botId: string, reason: string): Promise<{ botId: string; ok: true; status: string } | { botId: string; ok: false; error: string }> {
+    const bot = stores.bots.get(botId);
+    if (!bot) return { botId, ok: false, error: "not_found" };
+    bot.status = "suspended";
+    const sub = stores.subscriptions.get(botId);
+    if (sub) sub.status = "suspended";
+    app.manifests.tombstone(botId, "suspended");
+    await app.backend.mirrorStatus(botId, bot.tenantId, "suspended", reason);
+    return { botId, ok: true, status: "suspended" };
+  }
+
+  async function restoreOneBot(botId: string, reason: string): Promise<{ botId: string; ok: true; status: string } | { botId: string; ok: false; error: string }> {
+    const bot = stores.bots.get(botId);
+    if (!bot) return { botId, ok: false, error: "not_found" };
+    bot.status = "active";
+    const sub = stores.subscriptions.get(botId);
+    if (sub) sub.status = "active";
+    await app.backend.mirrorStatus(botId, bot.tenantId, "active", reason);
+    return { botId, ok: true, status: "active" };
+  }
+
+  app.post("/p/bots/kill-many", async (req, reply) => {
+    try {
+      const ctx = await requireProvider(req);
+      const body = (req.body ?? {}) as { botIds?: unknown; reason?: unknown; confirm?: unknown };
+      if (!Array.isArray(body.botIds) || body.botIds.length === 0 || body.botIds.length > 100 || !body.botIds.every((b) => typeof b === "string")) {
+        return reply.status(400).send({ code: "bad_request", message: "botIds[1..100] required" });
+      }
+      if (typeof body.reason !== "string" || !body.reason || body.confirm !== true) {
+        return reply.status(400).send({ code: "bad_request", message: "reason and confirm:true required" });
+      }
+      const ids = [...new Set(body.botIds as string[])];
+      const results = [];
+      for (const botId of ids) {
+        const r = await killOneBot(botId, body.reason as string);
+        if (r.ok) audit(ctx, "bot.kill", `bot:${botId}`, body.reason as string);
+        results.push(r);
+      }
+      return { results, killed: results.filter((r) => r.ok).length };
+    } catch (err) {
+      const status = (err as { statusCode?: number }).statusCode ?? 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/bots/restore-many", async (req, reply) => {
+    try {
+      const ctx = await requireProvider(req);
+      const body = (req.body ?? {}) as { botIds?: unknown; reason?: unknown };
+      if (!Array.isArray(body.botIds) || body.botIds.length === 0 || body.botIds.length > 100 || !body.botIds.every((b) => typeof b === "string")) {
+        return reply.status(400).send({ code: "bad_request", message: "botIds[1..100] required" });
+      }
+      if (typeof body.reason !== "string" || !body.reason) {
+        return reply.status(400).send({ code: "bad_request", message: "reason is required" });
+      }
+      const ids = [...new Set(body.botIds as string[])];
+      const results = [];
+      for (const botId of ids) {
+        const r = await restoreOneBot(botId, body.reason as string);
+        if (r.ok) audit(ctx, "bot.restore", `bot:${botId}`, body.reason as string);
+        results.push(r);
+      }
+      return { results, restored: results.filter((r) => r.ok).length };
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
       return reply.status(status).send({ code: "error", message: "error" });
