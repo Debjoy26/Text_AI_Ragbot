@@ -54,56 +54,40 @@ function smallTalkReplyFake(text: string): string {
   return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
 }
 
-function humanizeProjectChunk(text: string): string {
+function humanizeGeneric(text: string): string {
+  // Domain-agnostic: never assume portfolio/e-commerce/etc. keys.
+  // Strip HTML, then if JSON-like key:"value" noise exists, keep only natural-language values.
   const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  if (!/(slug|title|what:|role:|impact:)/i.test(cleaned)) {
-    // Generic fallback: if looks like JSON key/value dump, keep only values
-    if ((cleaned.match(/["']\s*:\s*["']/g) || []).length > 2) {
-      const values = [...cleaned.matchAll(/:\s*["']([^"']{12,400})["']/g)]
-        .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
-        .filter((v) => v.length > 15 && /\s/.test(v));
-      if (values.length >= 2) {
-        const uniq = [...new Set(values)].slice(0, 3);
-        return uniq.join("\n\n").slice(0, 600);
-      }
-      return cleaned.replace(/[,{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+  const kvCount = (cleaned.match(/["']\s*:\s*["']/g) || []).length;
+  if (kvCount > 1) {
+    const values = [...cleaned.matchAll(/:\s*["']([^"']{12,500})["']/g)]
+      .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
+      .filter((v) => v.length > 12 && /\s/.test(v) && !/^https?:\/\//.test(v) || v.length > 30);
+    // Filter out non-content placeholders (empty, live, source, screenshot, etc.)
+    const filtered = values.filter((v) => {
+      const low = v.toLowerCase();
+      if (["", "null", "undefined"].includes(low)) return false;
+      if (/^(live|source|screenshot|slug|title|cap|desc|what|role|impact)$/i.test(low)) return false;
+      if (v.length < 15) return false;
+      return true;
+    });
+    if (filtered.length >= 1) {
+      const uniq = [...new Set(filtered)].slice(0, 4);
+      // Join as readable paragraphs, not raw JSON
+      return uniq.join("\n\n").slice(0, 800);
     }
-    return cleaned.slice(0, 600);
+    // Fallback: strip JSON punctuation generically
+    return cleaned.replace(/[{}\[\]"]/g, " ").replace(/[,;:]+\s*/g, " ").replace(/\s+/g, " ").trim().slice(0, 700);
   }
-  const parts = cleaned.split(/\bslug\s*:/i);
-  const formatted: string[] = [];
-  for (let i = 1; i < parts.length; i++) {
-    const seg = parts[i];
-    const titleM = seg.match(/title\s*:\s*["']([^"']+)["']/i);
-    const title = titleM ? titleM[1].trim() : null;
-    if (!title) continue;
-    const capM = seg.match(/cap\s*:\s*["']([^"']+)["']/i);
-    const cap = capM ? capM[1].trim() : "";
-    const descM = seg.match(/desc\s*:\s*["']([^"']+)["']/i);
-    const desc = descM ? descM[1].trim() : "";
-    const whatM = seg.match(/\bwhat\s*:\s*["']([^"']+)["']/i);
-    const what = whatM ? whatM[1].trim() : "";
-    const roleM = seg.match(/\brole\s*:\s*["']([^"']+)["']/i);
-    const role = roleM ? roleM[1].trim().replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "";
-    const impactM = seg.match(/\bimpact\s*:\s*["']([^"']+)["']/i);
-    const impact = impactM ? impactM[1].trim() : "";
-    let block = `**${title}**${cap ? ` — ${cap}` : ""}`;
-    if (desc) block += `\n${desc}`;
-    if (what) block += `\nWhat it does: ${what}`;
-    if (role) block += `\nRole: ${role}`;
-    if (impact) block += `\nImpact: ${impact}`;
-    formatted.push(block);
-    if (formatted.length >= 3) break;
+  // Also handle JS/CSS leakage generically — already filtered via isCodeLike server-side, but keep fallback
+  if (/[{;}]/.test(cleaned) && kvCount === 0 && cleaned.length > 300 && (cleaned.includes("=>") || cleaned.includes("function"))) {
+    return cleaned.replace(/[{}\[\];]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
   }
-  if (formatted.length) return formatted.join("\n\n").slice(0, 900);
-  // Fallback value-extraction if split failed
-  const vals = [...cleaned.matchAll(/:\s*["']([^"']{12,400})["']/g)].map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()).filter((v) => /\s/.test(v));
-  if (vals.length) return [...new Set(vals)].slice(0, 3).join("\n\n").slice(0, 600);
-  return cleaned.replace(/[,{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+  return cleaned.slice(0, 700);
 }
 
 function cleanChunkForFake(text: string): string {
-  return humanizeProjectChunk(text);
+  return humanizeGeneric(text);
 }
 
 /** Fake deterministic provider — default locally/CI so no paid call ever happens. */
