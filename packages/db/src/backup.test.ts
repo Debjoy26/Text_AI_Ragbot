@@ -45,6 +45,45 @@ describe("backup / verify / restore", () => {
     }
   });
 
+  it("records not-yet-migrated tables as 0 rows instead of failing the backup", async () => {
+    const db = {
+      query: vi.fn(async (text: string) => {
+        if (/^SELECT \* FROM global_flags/.test(text)) {
+          throw Object.assign(new Error('relation "global_flags" does not exist'), { code: "42P01" });
+        }
+        if (text.startsWith("SELECT filename")) return { rows: [{ filename: "001_init.sql" }] };
+        return { rows: [] };
+      }),
+    };
+    const dir = mkdtempSync(join(tmpdir(), "ragbot-backup-"));
+    try {
+      const manifest = await backupDb(db, dir);
+      expect(manifest.tables.global_flags).toBe(0);
+      expect(JSON.parse(readFileSync(join(dir, "global_flags.json"), "utf8"))).toEqual([]);
+      expect(verifyBackup(dir)).toEqual({ ok: true, errors: [] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("still fails fast on real database errors (not just missing tables)", async () => {
+    const db = {
+      query: vi.fn(async (text: string) => {
+        if (/^SELECT \* FROM tenants/.test(text)) {
+          throw Object.assign(new Error("connection terminated"), { code: "57P01" });
+        }
+        if (text.startsWith("SELECT filename")) return { rows: [{ filename: "001_init.sql" }] };
+        return { rows: [] };
+      }),
+    };
+    const dir = mkdtempSync(join(tmpdir(), "ragbot-backup-"));
+    try {
+      await expect(backupDb(db, dir)).rejects.toThrow(/connection terminated/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("refuses restore without explicit confirm, on prod-like targets, and on corrupt backups", async () => {
     const db = fakeDb({ tenants: [{ id: "t1" }] });
     const dir = mkdtempSync(join(tmpdir(), "ragbot-backup-"));

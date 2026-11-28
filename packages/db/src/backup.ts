@@ -54,11 +54,22 @@ export async function backupDb(db: BackupDb, dir: string): Promise<BackupManifes
   mkdirSync(dir, { recursive: true });
   const tables: Record<string, number> = {};
   for (const table of BACKUP_TABLES) {
-    const res = await db.query(`SELECT * FROM ${table}`);
-    tables[table] = res.rows.length;
+    let rows: Record<string, unknown>[];
+    try {
+      const res = await db.query(`SELECT * FROM ${table}`);
+      rows = res.rows;
+    } catch (err) {
+      // Table from a not-yet-applied migration (e.g. backing up before
+      // migrating): record 0 rows instead of failing the whole backup.
+      // Anything else (connection, permissions) still fails fast.
+      if ((err as { code?: string }).code !== "42P01") throw err;
+      console.warn(`backup: table ${table} does not exist yet (migration pending?) — recorded as 0 rows`);
+      rows = [];
+    }
+    tables[table] = rows.length;
     // JSON-safe: pgvector `vector` arrives as a string like "[0.1, ...]" and
     // re-inserts verbatim; timestamptz/uuid arrive as strings already.
-    writeFileSync(join(dir, `${table}.json`), JSON.stringify(res.rows));
+    writeFileSync(join(dir, `${table}.json`), JSON.stringify(rows));
   }
   const mig = await db.query("SELECT filename FROM _migrations ORDER BY filename");
   const manifest: BackupManifest = {
