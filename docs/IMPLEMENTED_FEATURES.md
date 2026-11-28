@@ -62,6 +62,9 @@
 ## 12. Provider global appearance for all bots
 * Migration `010_global_appearance.sql` (single row, RLS read-open, service-role writes). Server `GET/POST /p/appearance` (`websiteConfig.ts`) + `mirrorGlobalAppearance()`/`hydrate` (`backend.ts`). Effective config = built-in defaults ← provider global ← per-bot (client) config; public `/m/:botId/config` and the chat prompt both consume the merged result. Console has a dedicated **Branding** tab with the global form; per-bot overrides stay in Bots → Branding (provider-gated). Widget needed no change (reads merged config). Basic defaults still apply when nothing is set.
 
+## 13. Banner discipline (portal + console)
+* `run()` accepts `{quiet:true}` — all mount-effect auto-loads are silent (no banner, no spinner; errors still surface). Switching tabs clears the banner. Success banners use a `NICE` map (`Appearance saved.`, `Crawl finished — new pages ingested.`, …) so every banner states its purpose; chained post-action refreshes stay silent so the action's own confirmation is never overwritten.
+
 ## Not yet (optional per your notes)
 * Verify domain automated — manual origins only.
 * Full sitemap recursive crawl beyond 10 pages / dynamic render (current: sitemap 5 + crawl 10 same-origin).
