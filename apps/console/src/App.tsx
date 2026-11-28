@@ -82,12 +82,49 @@ export default function App() {
     setOut({ kind: "ok", text: "Signed out (this browser only)." });
   }
 
+  const NICE: Record<string, string> = {
+    queue: "Service requests loaded.",
+    clients: "Clients loaded.",
+    bots: "Bots loaded.",
+    alerts: "Usage alerts loaded.",
+    "client-grants": "Client grants loaded.",
+    "client-content": "Client content loaded.",
+    audit: "Audit timeline loaded.",
+    analytics: "Analytics loaded.",
+    approve: "Request approved and bot provisioned.",
+    reject: "Request rejected.",
+    suspended: "Bot suspended.",
+    revoked: "Bot revoked.",
+    active: "Bot restored to active.",
+    kill: "Kill switch engaged.",
+    status: "Public status checked.",
+    subscription: "Subscription loaded.",
+    "key-status": "Key status loaded.",
+    "key-set-managed": "Managed key saved.",
+    "key-set-byok": "BYOK key saved.",
+    "key-revert": "Back to platform key.",
+    "branding-status": "Branding status loaded.",
+    "branding-allow": "Advanced branding enabled for this bot.",
+    "branding-disable": "Advanced branding disabled for this bot.",
+    "watermark-status": "Watermark status loaded.",
+    "wm-enable": "Watermark will show on this bot.",
+    "wm-disable": "Watermark hidden for this bot.",
+    "wm-get": "Watermark loaded.",
+    "wm-save": "Watermark saved.",
+    "appearance-get": "Appearance settings loaded.",
+    "appearance-save": "Global appearance saved.",
+    "llm-stop": "All LLM calls stopped platform-wide.",
+    "llm-resume": "LLM calls resumed.",
+    "delegated-contact": "Handoff contact set on behalf of client.",
+    "delegated-origin": "Origin allowed on behalf of client.",
+  };
+
   async function run(label: string, fn: () => Promise<unknown>, refresh?: () => void, opts?: { quiet?: boolean }): Promise<unknown> {
     // quiet: background auto-loads (mount effects) — never banner "ok", never spinner; errors still surface.
     if (!opts?.quiet) { setBusy(label); setOut(null); }
     try {
       const r = await fn();
-      if (!opts?.quiet) setOut({ kind: "ok", text: `${label}: ok` });
+      if (!opts?.quiet) setOut({ kind: "ok", text: NICE[label] ?? `${label}: ok` });
       refresh?.();
       return r;
     } catch (e) {
@@ -265,13 +302,14 @@ function ClientDetail({ api, tenantId, bots, run }: {
   const [analytics, setAnalytics] = useState<{ totalChats: number; handoffs: number; noAnswers: number; escalations: number; ingests: number } | null>(null);
   async function refresh() {
     if (!api) return;
-    const g = (await run("client-grants", () => api!.clientGrants(tenantId))) as unknown as { grants: typeof grants } | undefined;
+    const q = { quiet: true } as const;
+    const g = (await run("client-grants", () => api!.clientGrants(tenantId), undefined, q)) as unknown as { grants: typeof grants } | undefined;
     if (g) setGrants(g.grants);
-    const c = (await run("client-content", () => api!.clientContent(tenantId))) as unknown as typeof content | undefined;
+    const c = (await run("client-content", () => api!.clientContent(tenantId), undefined, q)) as unknown as typeof content | undefined;
     setContent(c ?? null);
-    const a = (await run("audit", () => api!.audit(tenantId))) as unknown as { audit: typeof audit } | undefined;
+    const a = (await run("audit", () => api!.audit(tenantId), undefined, q)) as unknown as { audit: typeof audit } | undefined;
     if (a) setAudit(a.audit.slice(0, 20));
-    const an = (await run("analytics", () => api!.analytics(tenantId))) as unknown as { analytics: typeof analytics } | undefined;
+    const an = (await run("analytics", () => api!.analytics(tenantId), undefined, q)) as unknown as { analytics: typeof analytics } | undefined;
     if (an) setAnalytics(an.analytics);
   }
   if (!open) {

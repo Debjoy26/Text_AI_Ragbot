@@ -122,12 +122,38 @@ export default function App() {
     setNotice({ kind: "ok", text: "Signed out (this browser only)." });
   }
 
+  const NICE: Record<string, string> = {
+    request: "Service request submitted — the provider will review it.",
+    status: "Request status checked.",
+    ingest: "Knowledge ingested and activated.",
+    crawl: "Crawl finished — new pages ingested.",
+    identity: "Website identity preview loaded.",
+    author: "FAQ drafted (not public yet).",
+    approve: "FAQ approved.",
+    publish: "Manifest published — new version is live.",
+    "add-origin": "Origin added.",
+    origins: "Origin list refreshed.",
+    invite: "Member invited.",
+    grants: "Access grants loaded.",
+    grant: "Provider access permitted.",
+    "revoke-grant": "Provider access revoked.",
+    subscription: "Subscription checked.",
+    "key-save": "Gemini key saved.",
+    "key-revert": "Back on the platform key.",
+    unanswered: "Unanswered questions loaded.",
+    "handoff-save": "Handoff contact saved.",
+    "handoff-clear": "Handoff contact removed.",
+    "delete-account": "Account deleted.",
+    "load-config": "Appearance settings loaded.",
+    "save-config": "Appearance saved.",
+  };
+
   async function run(label: string, fn: () => Promise<unknown>, opts?: { quiet?: boolean }): Promise<unknown> {
     // quiet: background auto-loads (mount effects) — never banner "ok", never spinner; errors still surface.
     if (!opts?.quiet) { setBusy(label); setNotice(null); }
     try {
       const r = await fn();
-      if (!opts?.quiet) setNotice({ kind: "ok", text: `${label}: ok` });
+      if (!opts?.quiet) setNotice({ kind: "ok", text: NICE[label] ?? `${label}: ok` });
       return r;
     } catch (e) {
       const msg = e instanceof ApiError ? `${e.code} (HTTP ${e.status})` : String(e);
@@ -488,9 +514,9 @@ function OriginsTab({ api, botId, run }: {
 }) {
   const [origin, setOrigin] = useState("example.com");
   const [list, setList] = useState<string[] | null>(null);
-  async function refresh() {
+  async function refresh(quiet = false) {
     if (!api || !botId) return;
-    const r = (await run("origins", () => api!.origins(botId))) as unknown as { origins: string[] } | undefined;
+    const r = (await run("origins", () => api!.origins(botId), quiet ? { quiet: true } : undefined)) as unknown as { origins: string[] } | undefined;
     if (r) setList(r.origins);
   }
   return (
@@ -498,8 +524,8 @@ function OriginsTab({ api, botId, run }: {
       <h2 style={{ marginTop: 0 }}>Allowed origins <span style={{ fontWeight: 400, fontSize: 13 }}>(Owner only — the widget answers nowhere else)</span></h2>
       <Card>
         <input value={origin} onChange={(e) => setOrigin(e.target.value)} size={40} placeholder="example.com" />{" "}
-        <button disabled={!api || !botId} onClick={() => run("add-origin", () => api!.addOrigin(botId, origin)).then(() => refresh())}>Add</button>{" "}
-        <button disabled={!api || !botId} onClick={refresh}>Refresh list</button>
+        <button disabled={!api || !botId} onClick={() => run("add-origin", () => api!.addOrigin(botId, origin)).then(() => refresh(true))}>Add</button>{" "}
+        <button disabled={!api || !botId} onClick={() => refresh()}>Refresh list</button>
         {list && (list.length === 0 ? <p style={{ color: "#64748b" }}>No origins yet — the bot serves nothing until at least one is set.</p> : (
           <ul>{list.map((o) => <li key={o}><code>{o}</code></li>)}</ul>
         ))}
