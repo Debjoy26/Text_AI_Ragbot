@@ -746,6 +746,10 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 export async function start(): Promise<void> {
   const app = buildApp();
   const env = loadEnv();
+  // Hydrate from PG on cold start so rebuilds don't vanish client data (Render cold start fix)
+  if (app.backend.kind === "pg") {
+    await app.backend.hydrate().catch((err) => console.error("hydrate failed", err));
+  }
   const stopJobs = startJobs({ stores: app.stores, backend: app.backend, mailer: app.mailer, manifests: app.manifests });
   const shutdown = async () => {
     try {

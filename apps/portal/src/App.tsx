@@ -105,7 +105,9 @@ export default function App() {
       }
       setNotice({
         kind: "ok",
-        text: r.status === "pending" ? `Signed in. Service request pending (request ${r.requestId}).` : `Signed in as ${r.role}.`,
+        text: (r as { requestId?: string }).requestId
+          ? `Signed in. Service request pending (request ${(r as { requestId?: string }).requestId}).`
+          : `Signed in as ${r.role}. Go to Service tab to submit your service request.`,
       });
     } catch (e) {
       setNotice({ kind: "err", text: `Google sign-in failed: ${e instanceof Error ? e.message : e}` });

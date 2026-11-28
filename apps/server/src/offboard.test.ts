@@ -30,10 +30,43 @@ async function signup(app: ReturnType<typeof buildApp>, token: string) {
 }
 
 async function approveTenantRequest(app: ReturnType<typeof buildApp>, tenantId: string): Promise<{ botId: string; publicWidgetId: string }> {
-  const all = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: "Bearer test-provider" } });
-  const match = (all.json().requests as { id: string; status: string; tenantId: string }[]).find(
+  let all = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: "Bearer test-provider" } });
+  let match = (all.json().requests as { id: string; status: string; tenantId: string }[]).find(
     (r) => r.status === "pending" && String(r.tenantId) === tenantId,
   );
+  if (!match) {
+    const created = await app.inject({
+      method: "POST",
+      url: "/c/requests",
+      headers: { authorization: `Bearer test-client:${tenantId}:owner` },
+      payload: {
+        profile: {
+          primaryEmail: "owner@example.com",
+          orgName: null,
+          industry: null,
+          websiteUrls: ["https://example.com"],
+          country: null,
+          timezone: null,
+          logoUrl: null,
+          brandColor: null,
+          billingName: null,
+          billingEmail: null,
+          billingPhone: null,
+          billingAddress: null,
+          taxNumber: null,
+          contactCard: null,
+          termsVersion: "v1",
+          termsAcceptedAt: new Date().toISOString(),
+        },
+        intendedUse: null,
+        expectedTraffic: null,
+        plannedSources: null,
+        requestedPlan: null,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    match = { id: created.json().requestId as string, status: "pending", tenantId } as never;
+  }
   expect(match).toBeDefined();
   const approved = await app.inject({
     method: "POST",

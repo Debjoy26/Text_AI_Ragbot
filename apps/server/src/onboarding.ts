@@ -74,7 +74,7 @@ export function registerOnboarding(
   });
 
   // Google sign-in: verifies the ID token, then links (or first-time provisions).
-  // Unknown users get a fresh tenant + pending service request (manual-approval model).
+  // Unknown users get a fresh tenant; service request is manual via POST /c/requests (no auto-request).
   app.post("/c/auth/google", async (req, reply) => {
     try {
       const body = (req.body ?? {}) as { idToken?: unknown };
@@ -133,22 +133,9 @@ export function registerOnboarding(
           termsAcceptedAt: now,
         },
       });
-      const requestId = randomUUID();
-      stores.requests.set(requestId, {
-        id: requestId,
-        tenantId: tenantId as never,
-        intendedUse: null,
-        expectedTraffic: null,
-        plannedSources: null,
-        requestedPlan: null,
-        status: "pending",
-        createdAt: now,
-        decidedAt: null,
-        decideReason: null,
-      });
       stores.googleLinks.set(sub, { tenantId, role: "owner" });
-      audit({ tenantId, actor: "client:owner", role: "client" }, "auth.google.signup", `service_request:${requestId}`);
-      return reply.status(201).send({ tenantId, role: "owner", requestId, status: "pending" });
+      audit({ tenantId, actor: "client:owner", role: "client" }, "auth.google.signup", `account:${tenantId}`);
+      return reply.status(201).send({ tenantId, role: "owner" });
     } catch (err) {
       return fail(reply, err);
     }

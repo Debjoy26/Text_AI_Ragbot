@@ -42,12 +42,16 @@ describe("google auth", () => {
     ).toBe(401);
   });
 
-  it("provisions a tenant + pending request on first sign-in, stable on repeat", async () => {
+  it("provisions a tenant on first sign-in, stable on repeat (no auto request)", async () => {
     const app = buildApp();
     const first = await googleSignup(app);
     expect(first.statusCode).toBe(201);
     expect(first.json().role).toBe("owner");
-    expect(first.json().status).toBe("pending");
+    expect(first.json().tenantId).toBeDefined();
+    expect(first.json().requestId).toBeUndefined();
+    // No auto service request — client must POST /c/requests manually
+    const reqs = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: "Bearer test-provider" } });
+    expect(reqs.json().requests).toHaveLength(0);
     const second = await googleSignup(app);
     expect(second.statusCode).toBe(200);
     expect(second.json().tenantId).toBe(first.json().tenantId);
@@ -99,6 +103,6 @@ describe("google auth", () => {
     await googleSignup(app);
     const all = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: PROV } });
     expect(all.statusCode).toBe(200);
-    expect(all.json().requests).toHaveLength(1);
+    expect(all.json().requests).toHaveLength(0);
   });
 });
