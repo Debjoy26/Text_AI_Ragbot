@@ -31,6 +31,39 @@ import { createStores, pushUnanswered, type Stores } from "./store.js";
 import { startJobs } from "./jobs.js";
 import type { KnowledgeStore } from "./rag.js";
 
+// ---------- Personalized small-talk + structured grounding helpers ----------
+
+function isGreetingMessage(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  // strict small-talk: hi/hello/hey/greetings/good morning etc with optional punctuation
+  return /^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there|hey!*|hi!*|hello!*)[\s!.,?]*$/i.test(t);
+}
+
+function greetingReply(): string {
+  return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
+}
+
+function sanitizeForPrompt(text: string): string {
+  return text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function buildGroundedSystemPrompt(hits: { text: string }[]): string {
+  const knowledge = hits.length
+    ? hits.map((h) => `- ${sanitizeForPrompt(h.text).slice(0, 800)}`).join("\n")
+    : "(none)";
+  return [
+    "You are a friendly, concise assistant for this website.",
+    "Rules:",
+    "- Use ONLY the Approved knowledge below. If the answer is not in it, say you don't have an approved answer.",
+    "- Be personable and well-structured: use short paragraphs, headings, and bullet lists that match the retrieved content.",
+    "- For broad questions like 'tell me about this website', synthesize a concise overview from the knowledge rather than dumping raw text — organize by the topics present in the knowledge.",
+    "- Strip any HTML tags or JSON noise; present clean prose.",
+    "- Keep tone warm, specific, and personalized to the user's question, not generic.",
+    "Approved knowledge:",
+    knowledge,
+  ].join("\n");
+}
+
 declare module "fastify" {
   interface FastifyInstance {
     mailer: MemoryEmailSink;
@@ -256,6 +289,36 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       audit(ctx, "budget.exhausted", `bot:${claims.botId}`, reserve.exhausted);
       return reply.status(429).send({ code: "quota_exhausted", message: "tenant budget exhausted" });
     }
+    // Greeting small-talk: personalized welcome without requiring retrieval
+    if (isGreetingMessage(message)) {
+      assertHistoryEndsWithUser([{ role: "user", content: message }]);
+      const text = greetingReply();
+      sessionSeverity.reset(parsed.data.sessionToken);
+      const citations: string[] = [];
+      const tokensOut = Math.max(estimateTokens(text) - 1, 0);
+      if (tokensOut > 0) {
+        await app.backend.consumeBudget(tenantId, claims.botId, sub, {
+          messages: 0,
+          tokensIn: 0,
+          tokensOut,
+        });
+      }
+      audit(ctx, "chat.answer", "conversation", redactPii(message).slice(0, 200));
+      await app.backend.logChat({
+        tenantId,
+        botId: claims.botId,
+        sessionKey: claims.origin,
+        userText: redactPii(message).slice(0, 4000),
+        replyText: text,
+        tokensIn,
+        tokensOut,
+        citations,
+      });
+      const response = { reply: text, citations, auditCount: auditEvents.length };
+      chatIdem.set(parsed.data.idempotencyKey, { reply: response.reply, citations: response.citations });
+      return sendChatReply(reply, req, response);
+    }
+
     // Ground in approved knowledge (fake generator stands in for Gemini here).
     // Invariant: history handed to any model must end with the user turn.
     assertHistoryEndsWithUser([{ role: "user", content: message }]);
@@ -278,9 +341,22 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       } else {
         sessionSeverity.reset(parsed.data.sessionToken);
         citations = [...new Set(hits.map((h) => h.jobId))];
-        const [grounded] = await llmBreaker.run(() => llm.embed({ texts: [hits.map((h) => h.text).join("\n")] }));
-        void grounded;
-        text = `Based on approved knowledge:\n${hits.map((h) => `- ${h.text}`).join("\n")}`;
+        // Structured grounded generation: system prompt carries sanitized hits, LLM shapes the answer
+        const systemPrompt = buildGroundedSystemPrompt(hits);
+        try {
+          text = await llmBreaker.run(() =>
+            llm.generate({
+              history: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: message },
+              ],
+            }),
+          );
+          if (!text || !text.trim()) throw new Error("empty generation");
+        } catch {
+          // Fallback to cleaned structured bullets if generation fails (never hallucinate)
+          text = `Here's what I found based on approved knowledge:\n\n${hits.map((h) => `- ${sanitizeForPrompt(h.text).slice(0, 600)}`).join("\n")}`;
+        }
       }
     } catch {
       // Provider outage or open circuit: safe no-answer, never a hallucination.
