@@ -122,18 +122,19 @@ export default function App() {
     setNotice({ kind: "ok", text: "Signed out (this browser only)." });
   }
 
-  async function run(label: string, fn: () => Promise<unknown>): Promise<unknown> {
-    setBusy(label); setNotice(null);
+  async function run(label: string, fn: () => Promise<unknown>, opts?: { quiet?: boolean }): Promise<unknown> {
+    // quiet: background auto-loads (mount effects) — never banner "ok", never spinner; errors still surface.
+    if (!opts?.quiet) { setBusy(label); setNotice(null); }
     try {
       const r = await fn();
-      setNotice({ kind: "ok", text: `${label}: ok` });
+      if (!opts?.quiet) setNotice({ kind: "ok", text: `${label}: ok` });
       return r;
     } catch (e) {
       const msg = e instanceof ApiError ? `${e.code} (HTTP ${e.status})` : String(e);
       setNotice({ kind: "err", text: `${label} FAILED: ${msg}` });
       return undefined;
     } finally {
-      setBusy(null);
+      if (!opts?.quiet) setBusy(null);
     }
   }
 
@@ -195,7 +196,7 @@ export default function App() {
           {tabs.map((t) => (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => { setTab(t.id); setNotice(null); }}
               disabled={t.id !== "service" && !api}
               style={{
                 textAlign: "left", padding: "8px 12px", borderRadius: 8, cursor: "pointer",
@@ -303,7 +304,7 @@ function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
 
 function ServiceTab({ api, tenantId, botId, setBotId, run }: {
   api: ReturnType<typeof createClient> | null; tenantId: string; botId: string;
-  setBotId: (b: string) => void; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  setBotId: (b: string) => void; run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [email, setEmail] = useState(() => load("ragbot.email", ""));
   const [requestId, setRequestId] = useState("");
@@ -347,7 +348,7 @@ function ServiceTab({ api, tenantId, botId, setBotId, run }: {
 
 function KnowledgeTab({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [key, setKey] = useState("welcome");
   const [text, setText] = useState("Our refund policy allows returns within 30 days.");
@@ -435,7 +436,7 @@ function KnowledgeTab({ api, botId, run }: {
 
 function FaqsTab({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [q, setQ] = useState("");
   const [a, setA] = useState("");
@@ -483,7 +484,7 @@ function FaqsTab({ api, botId, run }: {
 
 function OriginsTab({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [origin, setOrigin] = useState("example.com");
   const [list, setList] = useState<string[] | null>(null);
@@ -509,7 +510,7 @@ function OriginsTab({ api, botId, run }: {
 
 function TeamTab({ api, run }: {
   api: ReturnType<typeof createClient> | null;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [email, setEmail] = useState("");
   return (
@@ -527,7 +528,7 @@ function TeamTab({ api, run }: {
 
 function ProviderAccessCard({ api, run }: {
   api: ReturnType<typeof createClient> | null;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [grants, setGrants] = useState<{ id: string; scope: string; expiresAt: string; revokedAt: string | null; reason: string | null; active: boolean }[]>([]);
   const [scope, setScope] = useState<"view" | "manage">("view");
@@ -535,7 +536,7 @@ function ProviderAccessCard({ api, run }: {
   const [reason, setReason] = useState("");
   async function refresh() {
     if (!api) return;
-    const r = (await run("grants", () => api!.grants())) as unknown as { grants: typeof grants } | undefined;
+    const r = (await run("grants", () => api!.grants(), { quiet: true })) as unknown as { grants: typeof grants } | undefined;
     if (r) setGrants(r.grants);
   }
   useEffect(() => { void refresh(); }, [api]);
@@ -571,7 +572,7 @@ function ProviderAccessCard({ api, run }: {
 
 function SubscriptionTab({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
   return (
@@ -605,13 +606,13 @@ function SubscriptionTab({ api, botId, run }: {
 
 function HandoffCard({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [contact, setContact] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   async function refresh() {
     if (!api || !botId) return;
-    const r = (await run("bots", () => api!.bots())) as unknown as
+    const r = (await run("bots", () => api!.bots(), { quiet: true })) as unknown as
       { bots: { botId: string; contact: string | null }[] } | undefined;
     const found = r?.bots.find((b) => b.botId === botId);
     if (found) { setContact(found.contact); setDraft(found.contact ?? ""); }
@@ -635,7 +636,7 @@ function HandoffCard({ api, botId, run }: {
 
 function DeleteAccountBox({ api, run }: {
   api: ReturnType<typeof createClient> | null;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [reason, setReason] = useState("");
   const [armed, setArmed] = useState(false);
@@ -663,13 +664,13 @@ function DeleteAccountBox({ api, run }: {
 
 function KeySection({ api, run }: {
   api: ReturnType<typeof createClient> | null;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [status, setStatus] = useState<{ mode: string; fingerprint: string | null } | null>(null);
   const [key, setKey] = useState("");
   async function refresh() {
     if (!api) return;
-    const r = (await run("key-status", () => api!.keyStatus())) as unknown as { mode: string; fingerprint: string | null } | undefined;
+    const r = (await run("key-status", () => api!.keyStatus(), { quiet: true })) as unknown as { mode: string; fingerprint: string | null } | undefined;
     if (r) { setStatus(r); setKey(""); }
   }
   useEffect(() => { void refresh(); }, [api]);
@@ -692,7 +693,7 @@ function KeySection({ api, run }: {
 
 function UnansweredTab({ api, botId, run }: {
   api: ReturnType<typeof createClient> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [items, setItems] = useState<{ q: string; at: string; reason: "no-answer" | "escalation" }[]>([]);
   return (
@@ -765,14 +766,14 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
   );
 }
 
-function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>; }) {
+function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>; }) {
   const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } | null>(null);
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
   const [loaded, setLoaded] = useState(false);
   async function load() {
     if (!api || !botId) return;
-    const r = (await run("load-config", () => api.websiteConfig(botId))) as unknown as { config: typeof cfg; brandingAllowed: boolean } | undefined;
+    const r = (await run("load-config", () => api.websiteConfig(botId), { quiet: true })) as unknown as { config: typeof cfg; brandingAllowed: boolean } | undefined;
     if (r?.config) {
       setCfg(r.config);
       setAllowed(r.brandingAllowed ?? false);

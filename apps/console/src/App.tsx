@@ -82,11 +82,12 @@ export default function App() {
     setOut({ kind: "ok", text: "Signed out (this browser only)." });
   }
 
-  async function run(label: string, fn: () => Promise<unknown>, refresh?: () => void): Promise<unknown> {
-    setBusy(label); setOut(null);
+  async function run(label: string, fn: () => Promise<unknown>, refresh?: () => void, opts?: { quiet?: boolean }): Promise<unknown> {
+    // quiet: background auto-loads (mount effects) — never banner "ok", never spinner; errors still surface.
+    if (!opts?.quiet) { setBusy(label); setOut(null); }
     try {
       const r = await fn();
-      setOut({ kind: "ok", text: `${label}: ok` });
+      if (!opts?.quiet) setOut({ kind: "ok", text: `${label}: ok` });
       refresh?.();
       return r;
     } catch (e) {
@@ -99,7 +100,7 @@ export default function App() {
       setOut({ kind: "err", text: `${label} FAILED: ${msg}` });
       return undefined;
     } finally {
-      setBusy(null);
+      if (!opts?.quiet) setBusy(null);
     }
   }
 
@@ -156,7 +157,7 @@ export default function App() {
           {(["queue", "clients", "bots", "alerts", "kill", "branding"] as const).map((t) => (
             <button
               key={t}
-              onClick={() => setTab(t)}
+              onClick={() => { setTab(t); setOut(null); }}
               disabled={!api}
               style={{
                 textAlign: "left", padding: "8px 12px", borderRadius: 8, cursor: "pointer", textTransform: "capitalize",
@@ -216,12 +217,12 @@ function ReasonBox({ reason, setReason }: { reason: string; setReason: (s: strin
 
 function ClientsTab({ api, run }: {
   api: ReturnType<typeof createConsole> | null;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[]>([]);
   async function refresh() {
     if (!api) return;
-    const r = (await run("clients", () => api!.clients())) as unknown as { clients: typeof items } | undefined;
+    const r = (await run("clients", () => api!.clients(), undefined, { quiet: true })) as unknown as { clients: typeof items } | undefined;
     if (r) setItems(r.clients);
   }
   useEffect(() => { void refresh(); }, [api]);
@@ -252,7 +253,7 @@ function ClientsTab({ api, run }: {
 function ClientDetail({ api, tenantId, bots, run }: {
   api: ReturnType<typeof createConsole> | null; tenantId: string;
   bots: { botId: string; publicWidgetId: string; status: string }[];
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
   const [grants, setGrants] = useState<{ scope: string; expiresAt: string; active: boolean }[]>([]);
@@ -341,13 +342,13 @@ function ClientDetail({ api, tenantId, bots, run }: {
 
 function QueueTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [filter, setFilter] = useState("pending");
   const [items, setItems] = useState<{ id: string; tenantId: string; status: string; createdAt: string; requesterEmail: string | null }[]>([]);
   async function refresh() {
     if (!api) return;
-    const r = (await run("queue", () => api!.requests(filter === "all" ? undefined : filter))) as unknown as
+    const r = (await run("queue", () => api!.requests(filter === "all" ? undefined : filter), undefined, { quiet: true })) as unknown as
       { requests: { id: string; tenantId: string; status: string; createdAt: string; requesterEmail: string | null }[] } | undefined;
     if (r) setItems(r.requests);
   }
@@ -389,14 +390,14 @@ function QueueTab({ api, reason, setReason, run }: {
 
 function BotsTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[]>([]);
   const [selected, setSelected] = useState("");
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
   async function refresh() {
     if (!api) return;
-    const r = (await run("bots", () => api!.bots())) as unknown as
+    const r = (await run("bots", () => api!.bots(), undefined, { quiet: true })) as unknown as
       { bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[] } | undefined;
     if (r) {
       setItems(r.bots);
@@ -450,14 +451,14 @@ function BotsTab({ api, reason, setReason, run }: {
 
 function KeyPanel({ api, botId, run }: {
   api: ReturnType<typeof createConsole> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [status, setStatus] = useState<{ mode: string; fingerprint: string | null } | null>(null);
   const [mode, setMode] = useState<"managed" | "byok">("managed");
   const [key, setKey] = useState("");
   async function refresh() {
     if (!api || !botId) return;
-    const r = (await run("key-status", () => api!.keyStatus(botId))) as unknown as { mode: string; fingerprint: string | null } | undefined;
+    const r = (await run("key-status", () => api!.keyStatus(botId), undefined, { quiet: true })) as unknown as { mode: string; fingerprint: string | null } | undefined;
     if (r) { setStatus(r); setKey(""); }
   }
   useEffect(() => { void refresh(); }, [api, botId]);
@@ -482,15 +483,15 @@ function KeyPanel({ api, botId, run }: {
 
 function BrandingPanel({ api, botId, run }: {
   api: ReturnType<typeof createConsole> | null; botId: string;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [wmEnabled, setWmEnabled] = useState<boolean | null>(null);
   async function refresh() {
     if (!api || !botId) return;
-    const r = (await run("branding-status", () => api!.getBranding(botId))) as unknown as { brandingAllowed: boolean } | undefined;
+    const r = (await run("branding-status", () => api!.getBranding(botId), undefined, { quiet: true })) as unknown as { brandingAllowed: boolean } | undefined;
     if (r) setAllowed(r.brandingAllowed);
-    const w = (await run("watermark-status", () => api!.getBotWatermark(botId))) as unknown as { watermarkEnabled: boolean } | undefined;
+    const w = (await run("watermark-status", () => api!.getBotWatermark(botId), undefined, { quiet: true })) as unknown as { watermarkEnabled: boolean } | undefined;
     if (w) setWmEnabled(w.watermarkEnabled);
   }
   useEffect(() => { void refresh(); }, [api, botId]);
@@ -521,12 +522,12 @@ function BrandingPanel({ api, botId, run }: {
 
 function AlertsTab({ api, run }: {
   api: ReturnType<typeof createConsole> | null;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [alerts, setAlerts] = useState<{ tenantId: string; botId: string; level: number; at: string }[]>([]);
   async function refresh() {
     if (!api) return;
-    const r = (await run("alerts", () => api!.alerts())) as unknown as
+    const r = (await run("alerts", () => api!.alerts(), undefined, { quiet: true })) as unknown as
       { alerts: { tenantId: string; botId: string; level: number; at: string }[] } | undefined;
     if (r) setAlerts(r.alerts);
   }
@@ -549,14 +550,14 @@ function AlertsTab({ api, run }: {
 
 function KillTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [wmText, setWmText] = useState("");
   const [wmLink, setWmLink] = useState("");
   const [wmCurrent, setWmCurrent] = useState<{ text: string; link: string | null } | null>(null);
   async function refreshWm() {
     if (!api) return;
-    const r = (await run("wm-get", () => api!.getWatermark())) as unknown as { watermark: { text: string; link: string | null } } | undefined;
+    const r = (await run("wm-get", () => api!.getWatermark(), undefined, { quiet: true })) as unknown as { watermark: { text: string; link: string | null } } | undefined;
     if (r) { setWmCurrent(r.watermark); setWmText(r.watermark.text); setWmLink(r.watermark.link ?? ""); }
   }
   useEffect(() => { void refreshWm(); }, [api]);
@@ -587,13 +588,13 @@ function KillTab({ api, reason, setReason, run }: {
 
 function BrandingTab({ api, run }: {
   api: ReturnType<typeof createConsole> | null;
-  run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
   const [loaded, setLoaded] = useState(false);
   async function load() {
     if (!api) return;
-    const r = (await run("appearance-get", () => api!.getGlobalAppearance())) as unknown as { appearance: typeof draft } | undefined;
+    const r = (await run("appearance-get", () => api!.getGlobalAppearance(), undefined, { quiet: true })) as unknown as { appearance: typeof draft } | undefined;
     if (r?.appearance) {
       const a = r.appearance as unknown as Record<string, string | boolean | null>;
       setDraft({
