@@ -143,6 +143,21 @@ describe("P3 visitor session + chat gating", () => {
     expect(empty.json().reply).toContain("don't have that information");
     expect(empty.json().citations).toEqual([]);
 
+    // Regression: a real question containing "you" + "the" must never take the
+    // thanks path ("the" is one edit from "thx") — it retrieves like anything else.
+    const notThanks = await app.inject({
+      method: "POST",
+      url: "/v/chat",
+      headers: { origin: "https://example.com/page" },
+      payload: {
+        sessionToken: session.json().sessionToken,
+        message: "can you tell me about the existing projects?",
+        idempotencyKey: "551e8400-e29b-41d4-a716-446655440000",
+      },
+    });
+    expect(notThanks.statusCode).toBe(200);
+    expect(notThanks.json().reply).not.toMatch(/You're welcome|Anytime|Happy to help/);
+
     // After ingestion the same question grounds in approved knowledge.
     await app.inject({
       method: "POST",

@@ -148,6 +148,47 @@ describe("fake llm provider", () => {
     }
   });
 
+  it("never mistakes a question containing 'you' + 'the' for thanks", async () => {
+    const llm = new FakeLlmProvider();
+    const sys = (k: string) => ({
+      role: "system" as const,
+      content: ["Rules:", "Approved knowledge:", `- ${k}`].join("\n"),
+    });
+    // Regression: "the" is one edit from "thx" — must not trigger the thanks path.
+    for (const q of [
+      "can you tell me about the existing projects?",
+      "can you explain the refund policy?",
+      "what do you know about the team?",
+    ]) {
+      const out = await llm.generate({
+        history: [sys("Acme Store sells eco-friendly bottles. Our refund policy allows returns within 30 days."), { role: "user", content: q }],
+      });
+      expect(out).not.toMatch(/You're welcome|Anytime|welcome!|Happy to help/);
+    }
+    // Genuine thanks still works — exact and typo'd.
+    for (const q of ["thanks", "thank you so much", "thnak you", "thx"]) {
+      const out = await llm.generate({ history: [sys("Acme Store sells eco-friendly bottles."), { role: "user", content: q }] });
+      expect(out).toMatch(/welcome|anytime/i);
+    }
+  });
+
+  it("collapses near-duplicate nav strips (≥85% word overlap), not just containment", async () => {
+    const llm = new FakeLlmProvider();
+    const a = "Debjoy Sarkar Software Developer portfolio Projects Experience Stack Contact about selected work and background details here";
+    const b = "Debjoy Sarkar Software Developer portfolio Projects Experience Stack Contact about selected work and history details today";
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: ["Rules:", "Approved knowledge:", `- ${a}`, `- ${b}`].join("\n") },
+        { role: "user", content: "Tell me more about Stack?" },
+      ],
+    });
+    // Near-duplicates collapse to one nav-strip snippet → honest shallow reply, not a dump.
+    expect(out).toContain("don't have detailed information about Stack");
+    expect(out).not.toContain("Here's a quick overview");
+    const times = out.split("Debjoy Sarkar").length - 1;
+    expect(times).toBe(0);
+  });
+
   it("treats a typo'd overview ask as an overview, not a dump", async () => {
     const llm = new FakeLlmProvider();
     const out = await llm.generate({

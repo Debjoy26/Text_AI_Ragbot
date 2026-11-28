@@ -69,12 +69,15 @@ function editDist(a: string, b: string): number {
   return prev[n];
 }
 
-/** Typo-tolerant word match: exact or 1-2 edits (scales with word length). */
+/**
+ * Typo-tolerant word match. Short words (either side under 4 chars) must match
+ * exactly — otherwise everyday words false-positive ("the" is one edit from
+ * "thx", so every "…can you tell me about the…" question read as thanks).
+ */
 function fuzzyWord(token: string, word: string): boolean {
   if (token === word) return true;
-  const d = editDist(token, word);
-  if (word.length <= 3) return d <= 1;
-  return d <= 2;
+  if (token.length < 4 || word.length < 4) return false;
+  return editDist(token, word) <= 2;
 }
 
 function anyFuzzy(tokens: string[], words: string[]): boolean {
@@ -104,10 +107,17 @@ function isGreetingMessage(text: string): boolean {
   if (tokens.length === 1 && anyFuzzy(tokens, GREETING_WORDS)) return true;
   if (/^good\s+(morning|afternoon|evening|day)$/.test(nt)) return true;
   // Stretched typing: "heiii", "helloooo", "hiii" — squeeze then re-check greetings only.
+  // Squeezed tokens are short by construction, so allow one edit here even for
+  // short words ("hei"→"hey"); the strict rule above stays everywhere else.
   const squeezed = squeezeLetters(nt);
   if (squeezed !== nt) {
     const stokens = squeezed.split(" ").filter(Boolean);
-    if (stokens.length === 1 && anyFuzzy(stokens, GREETING_WORDS)) return true;
+    if (
+      stokens.length === 1 &&
+      stokens.some((st) => GREETING_WORDS.some((w) => st === w || (st.length >= 3 && editDist(st, w) <= 1)))
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -343,9 +353,20 @@ function isOverviewIntentLike(message: string): boolean {
 }
 
 /**
- * Collapse repeated knowledge across hits (same nav strip from several pages).
- * Generic — pure text comparison, no per-site assumptions.
+ * Collapse repeated knowledge across hits: drop empty, exact-duplicate,
+ * fully-contained, and near-duplicate (≥85% word overlap) snippets — the same
+ * nav strip ingested from several pages with tiny differences. Keeps the
+ * first version. Generic — pure text comparison, no per-site assumptions.
  */
+function wordOverlapRatio(a: string, b: string): number {
+  const sa = new Set(a.split(/\s+/).filter(Boolean));
+  const sb = new Set(b.split(/\s+/).filter(Boolean));
+  if (!sa.size || !sb.size) return 0;
+  let inter = 0;
+  for (const w of sa) if (sb.has(w)) inter++;
+  return inter / Math.min(sa.size, sb.size);
+}
+
 function dedupeSnippets(snippets: string[]): string[] {
   const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
   const out: string[] = [];
@@ -354,7 +375,7 @@ function dedupeSnippets(snippets: string[]): string[] {
     if (!n) continue;
     if (out.some((k) => {
       const kn = norm(k);
-      return kn === n || kn.includes(n) || (n.length > 60 && n.includes(kn));
+      return kn === n || kn.includes(n) || (n.length > 60 && n.includes(kn)) || wordOverlapRatio(kn, n) >= 0.85;
     })) continue;
     for (let i = out.length - 1; i >= 0; i--) {
       const kn = norm(out[i]);
