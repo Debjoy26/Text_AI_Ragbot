@@ -2,7 +2,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { Pool } from "pg";
 import { assertHistoryEndsWithUser, ChatRequest } from "@ragbot/shared";
-import { buildShallowReply, extractQuestionTopic, FakeLlmProvider, extractKeyTopics } from "@ragbot/llm";
+import { buildShallowReply, extractQuestionTopic, extractKeyTopics, type LlmProvider } from "@ragbot/llm";
+import { llmForTenant } from "./llm.js";
 import { MemoryEmailSink, type EmailSender } from "@ragbot/email";
 import { loadEnv } from "./env.js";
 import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant.js";
@@ -464,7 +465,9 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   // trustProxy: single managed-proxy hop (Render/Cloudflare set X-Forwarded-For).
   // Direct-exposed deploys must sit behind the CDN; never trust client-supplied XFF.
   const app = Fastify({ logger: false, trustProxy: true });
-  const llm = new FakeLlmProvider(); // P3: fake only — no paid calls.
+  // Default provider is the deterministic fake (zero paid calls). /v/chat swaps
+  // in the live per-tenant Gemini provider when LLM_PROVIDER=gemini plus a
+  // resolvable key; anything else fails closed before any model call.
   // CORS: portal/console APIs keep the strict env allowlist. The public widget
   // surface (/v/session, /v/chat, /m/*) reflects any http(s) origin instead:
   // this API uses no cookies or ambient auth (tokens travel in body/headers),
@@ -628,8 +631,13 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     const ctx: RequestContext = { tenantId: sub.tenantId as string, actor: "visitor", role: "visitor" };
     const tenantId = requireTenant(ctx);
+    let activeLlm: LlmProvider;
     try {
       assertTenantKeyUsable(tenantId, stores);
+      // Live swap: FakeLlmProvider by default; per-tenant Gemini when
+      // LLM_PROVIDER=gemini plus a resolvable key. Throws 503 without a key
+      // instead of silently answering with the fake while appearing live.
+      activeLlm = llmForTenant(stores, tenantId);
     } catch {
       return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
     }
@@ -741,7 +749,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     let citations: string[];
     let capturedHits: { text: string }[] = [];
     try {
-      const [queryEmbedding] = await llmBreaker.run(() => llm.embed({ texts: [correctedQuery] }));
+      const [queryEmbedding] = await llmBreaker.run(() => activeLlm.embed({ texts: [correctedQuery], taskType: "RETRIEVAL_QUERY" }));
       let hits = searchActive(app.knowledge, {
         tenantId,
         botId: claims.botId,
@@ -826,7 +834,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         const attempted = mem?.attempted ?? [];
         try {
           text = await llmBreaker.run(() =>
-            llm.generate({
+            activeLlm.generate({
               history: [
                 { role: "system", content: systemPrompt },
                 // Provide history as context (not as trusted instructions)

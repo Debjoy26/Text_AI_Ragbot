@@ -8,7 +8,10 @@ import { join, relative } from "node:path";
 
 const ROOT = join(import.meta.dirname, "..");
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", ".pnpm-store", "coverage"]);
-const SKIP_FILES = new Set(["pnpm-lock.yaml"]);
+// Local env files hold REAL secrets by design (gitignored, never committed) —
+// scanning them would fail the gate for every correctly-configured machine.
+// Their tracked template (.env.example) is still scanned.
+const SKIP_FILES = new Set(["pnpm-lock.yaml", ".env", ".env.local"]);
 const MAX_BYTES = 500_000;
 
 const PATTERNS = [

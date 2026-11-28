@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMBEDDING_DIMENSIONS, FakeLlmProvider, FakeOcrProvider, GeminiOcrProvider, extractKeyTopics } from "./index.js";
+import { EMBEDDING_DIMENSIONS, FakeLlmProvider, FakeOcrProvider, GeminiLlmProvider, GeminiOcrProvider, extractKeyTopics } from "./index.js";
 
 describe("fake llm provider", () => {
   it("embeds at pinned dimensions deterministically", async () => {
@@ -36,6 +36,62 @@ describe("fake llm provider", () => {
     const misc = extractKeyTopics("Harbor Marina rents kayaks and paddleboards by the hour. Life jackets included.", 4);
     expect(misc.length).toBeGreaterThan(0);
     expect(misc).toContain("Kayaks");
+  });
+
+  it("live Gemini provider maps roles, system instructions, and batches embeddings", async () => {
+    const seen: { url: string; body: unknown }[] = [];
+    const fetchImpl = (async (url: unknown, init?: { body?: string }) => {
+      const u = String(url);
+      const body = init?.body ? (JSON.parse(init.body as string) as Record<string, unknown>) : {};
+      seen.push({ url: u, body });
+      if (u.includes("batchEmbedContents")) {
+        const reqs = (body.requests as unknown[]).length;
+        return new Response(
+          JSON.stringify({ embeddings: Array.from({ length: reqs }, () => ({ values: [0.1, 0.2, 0.3] })) }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "live answer" }] } }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const llm = new GeminiLlmProvider("k", { chatModel: "m-chat", embeddingModel: "m-emb", fetchImpl });
+
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: "Be helpful." },
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "hello" },
+        { role: "user", content: "thanks" },
+      ],
+    });
+    expect(out).toBe("live answer");
+    const genCall = seen.find((s) => s.url.includes(":generateContent"))!;
+    expect(genCall.url).toContain("m-chat:generateContent");
+    const genBody = genCall.body as { systemInstruction: { parts: { text: string }[] }; contents: { role: string }[] };
+    expect(genBody.systemInstruction.parts[0].text).toBe("Be helpful.");
+    expect(genBody.contents.map((c) => c.role)).toEqual(["user", "model", "user"]);
+
+    const vecs = await llm.embed({ texts: ["a", "b"], taskType: "RETRIEVAL_DOCUMENT" });
+    expect(vecs).toEqual([[0.1, 0.2, 0.3], [0.1, 0.2, 0.3]]);
+    const embCall = seen.find((s) => s.url.includes("batchEmbedContents"))!;
+    expect(embCall.url).toContain("m-emb:batchEmbedContents");
+    const embBody = embCall.body as { requests: { taskType: string; model: string; content: unknown }[] };
+    expect(embBody.requests).toHaveLength(2);
+    expect(embBody.requests[0].taskType).toBe("RETRIEVAL_DOCUMENT");
+    expect(embBody.requests[0].model).toBe("models/m-emb");
+
+    expect((await llm.moderate("please blockme")).blocked).toBe(true);
+    expect((await llm.moderate("hello")).blocked).toBe(false);
+    await expect(llm.generate({ history: [{ role: "assistant", content: "x" }] })).rejects.toThrow(/user turn/);
+  });
+
+  it("live Gemini provider surfaces HTTP and API errors instead of hallucinating", async () => {
+    const httpFail = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
+    await expect(new GeminiLlmProvider("k", { fetchImpl: httpFail }).generate({ history: [{ role: "user", content: "hi" }] })).rejects.toThrow(/generate failed: 500/);
+    await expect(new GeminiLlmProvider("k", { fetchImpl: httpFail }).embed({ texts: ["hi"] })).rejects.toThrow(/embed failed: 500/);
+    const emptyOk = (async () => new Response(JSON.stringify({ candidates: [{}] }), { status: 200 })) as unknown as typeof fetch;
+    await expect(new GeminiLlmProvider("k", { fetchImpl: emptyOk }).generate({ history: [{ role: "user", content: "hi" }] })).rejects.toThrow(/empty generation/);
+    const shortOk = (async () => new Response(JSON.stringify({ embeddings: [{ values: [0.1] }] }), { status: 200 })) as unknown as typeof fetch;
+    await expect(new GeminiLlmProvider("k", { fetchImpl: shortOk }).embed({ texts: ["a", "b"] })).rejects.toThrow(/wrong count/);
   });
 
   it("fake OCR reports empty (local has no engine) and Gemini OCR parses REST text", async () => {

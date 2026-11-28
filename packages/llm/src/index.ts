@@ -8,6 +8,11 @@ export interface GenerateInput {
 export interface EmbedInput {
   texts: string[];
   dimensions?: number;
+  /**
+   * Retrieval task hint for real embedding models (ignored by the fake).
+   * Use RETRIEVAL_QUERY for visitor questions, RETRIEVAL_DOCUMENT at ingest.
+   */
+  taskType?: "RETRIEVAL_QUERY" | "RETRIEVAL_DOCUMENT";
 }
 
 export interface LlmProvider {
@@ -491,6 +496,115 @@ function dedupeSnippets(snippets: string[]): string[] {
     out.push(s);
   }
   return out;
+}
+
+interface GeminiGenerateResponse {
+  candidates?: { content?: { parts?: { text?: string }[] } }[];
+  error?: { message?: string };
+}
+
+interface GeminiBatchEmbedResponse {
+  embeddings?: { values?: number[] }[];
+  error?: { message?: string };
+}
+
+/**
+ * Live Gemini provider (plain REST, no extra deps — same style as
+ * GeminiOcrProvider). Paid calls happen only when the server selects this
+ * provider: LLM_PROVIDER=gemini plus a resolvable per-tenant key. Everywhere
+ * else the Fake below stays in charge, so local/CI never spends anything.
+ */
+export class GeminiLlmProvider implements LlmProvider {
+  constructor(
+    private readonly apiKey: string,
+    private readonly opts: {
+      chatModel?: string;
+      embeddingModel?: string;
+      maxOutputTokens?: number;
+      fetchImpl?: typeof fetch;
+    } = {},
+  ) {}
+
+  private get fetchImpl(): typeof fetch {
+    return this.opts.fetchImpl ?? fetch;
+  }
+
+  private get chatModel(): string {
+    return this.opts.chatModel ?? CHAT_MODEL;
+  }
+
+  private get embeddingModel(): string {
+    return this.opts.embeddingModel ?? EMBEDDING_MODEL;
+  }
+
+  async generate(input: GenerateInput): Promise<string> {
+    const systemTexts = input.history.filter((h) => h.role === "system").map((h) => h.content);
+    const contents = input.history
+      .filter((h) => h.role !== "system")
+      .map((h) => ({ role: h.role === "assistant" ? "model" : "user", parts: [{ text: h.content }] }));
+    if (contents.length === 0 || contents[contents.length - 1].role !== "user") {
+      throw new Error("history must end with a user turn");
+    }
+    const res = await this.fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${this.chatModel}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ...(systemTexts.length ? { systemInstruction: { parts: [{ text: systemTexts.join("\n\n") }] } } : {}),
+          contents,
+          generationConfig: { temperature: 0.2, maxOutputTokens: this.opts.maxOutputTokens ?? 512 },
+        }),
+      },
+    );
+    if (!res.ok) throw new Error(`generate failed: ${res.status}`);
+    const body = (await res.json()) as GeminiGenerateResponse;
+    if (body.error) throw new Error(`generate failed: ${body.error.message}`);
+    const text = (body.candidates ?? [])
+      .flatMap((c) => c.content?.parts ?? [])
+      .map((p) => p.text ?? "")
+      .join("")
+      .trim();
+    if (!text) throw new Error("empty generation");
+    return text;
+  }
+
+  async embed(input: EmbedInput): Promise<number[][]> {
+    const dims = input.dimensions ?? EMBEDDING_DIMENSIONS;
+    const taskType = input.taskType ?? "RETRIEVAL_QUERY";
+    const res = await this.fetchImpl(
+      `https://generativelanguage.googleapis.com/v1beta/models/${this.embeddingModel}:batchEmbedContents?key=${encodeURIComponent(this.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          requests: input.texts.map((text) => ({
+            model: `models/${this.embeddingModel}`,
+            content: { parts: [{ text }] },
+            taskType,
+            outputDimensionality: dims,
+          })),
+        }),
+      },
+    );
+    if (!res.ok) throw new Error(`embed failed: ${res.status}`);
+    const body = (await res.json()) as GeminiBatchEmbedResponse;
+    if (body.error) throw new Error(`embed failed: ${body.error.message}`);
+    const out = (body.embeddings ?? []).map((e) => e.values ?? []);
+    if (out.length !== input.texts.length || out.some((v) => v.length === 0)) {
+      throw new Error("embedder returned wrong count");
+    }
+    return out;
+  }
+
+  async moderate(text: string): Promise<{ blocked: boolean; reason?: string }> {
+    // Same deterministic contract as the fake (the server also pre-moderates
+    // via safety.ts on every visitor message before any model call).
+    if (text.toLowerCase().includes("blockme")) {
+      return { blocked: true, reason: "test-pattern" };
+    }
+    return { blocked: false };
+  }
 }
 
 /** Fake deterministic provider — default locally/CI so no paid call ever happens. */

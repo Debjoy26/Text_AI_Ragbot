@@ -22,6 +22,8 @@ const Env = z.object({
   ACCESS_ALLOWLIST: z.string().optional(),
   PROVIDER_GOOGLE_ALLOWLIST: z.string().optional(),
   STORE_BACKEND: z.enum(["memory", "pg"]).default("memory"),
+  /** "fake" (default): deterministic local provider, zero paid calls. "gemini": live per-tenant Gemini (paid). */
+  LLM_PROVIDER: z.enum(["fake", "gemini"]).default("fake"),
 });
 
 export type AppEnv = z.infer<typeof Env>;

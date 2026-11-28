@@ -5,7 +5,8 @@ import {
   MAX_DOCS_PER_TENANT,
   MAX_DOC_BYTES,
 } from "@ragbot/shared";
-import { FakeLlmProvider, FakeOcrProvider, GeminiOcrProvider, type OcrProvider } from "@ragbot/llm";
+import { FakeOcrProvider, GeminiOcrProvider, type OcrProvider } from "@ragbot/llm";
+import { embedderForTenant } from "./llm.js";
 import { authenticateClient } from "./auth.js";
 import { assertTenantKeyUsable } from "./apikeys.js";
 import { audit } from "./tenant.js";
@@ -65,10 +66,6 @@ export function registerKnowledge(
   deps: KnowledgeDeps = {},
 ): KnowledgeStore {
   const store = new KnowledgeStore();
-  const llm = new FakeLlmProvider();
-  const embedder: Embedder = deps.embedder ?? {
-    embed: (texts: string[]) => llm.embed({ texts }),
-  };
   app.decorate("knowledge", store);
 
   // Client ingests text / URL / pdf-bytes (pdf text extraction: fake-compatible plain text at P2).
@@ -93,6 +90,19 @@ export function registerKnowledge(
         assertTenantKeyUsable(tenantId, app.stores);
       } catch {
         return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+      }
+      // Per-request embedder: injected double in tests, else the tenant's live
+      // provider (fake by default, Gemini when LLM_PROVIDER=gemini). A missing
+      // key fails closed here instead of ingesting vectors that can never match.
+      let activeEmbedder: Embedder;
+      if (deps.embedder) {
+        activeEmbedder = deps.embedder;
+      } else {
+        try {
+          activeEmbedder = embedderForTenant(app.stores, tenantId, "RETRIEVAL_DOCUMENT");
+        } catch {
+          return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+        }
       }
       if (store.countActive(tenantId) >= MAX_DOCS_PER_TENANT) {
         return reply.status(429).send({ code: "quota_exceeded", message: "too many documents" });
@@ -127,7 +137,7 @@ export function registerKnowledge(
                   const pageText = cleanIngestText(pf.text, pf.contentType);
                   if (!pageText || pageText.length < 20) continue;
                   const sitemapKey = urls[i];
-                  const sitemapJob = await ingestDocument(store, embedder, {
+                  const sitemapJob = await ingestDocument(store, activeEmbedder, {
                     jobId: randomUUID(),
                     docId: randomUUID(),
                     tenantId,
@@ -197,7 +207,7 @@ export function registerKnowledge(
           text = ocrText;
         }
       }
-      const job = await ingestDocument(store, embedder, {
+      const job = await ingestDocument(store, activeEmbedder, {
         jobId: randomUUID(),
         docId: randomUUID(),
         tenantId,
@@ -219,7 +229,7 @@ export function registerKnowledge(
         }
       }
       if (body.key !== "__overview__") {
-        void refreshWebsiteOverview(store, embedder, tenantId, bot.botId).catch(() => {});
+        void refreshWebsiteOverview(store, activeEmbedder, tenantId, bot.botId).catch(() => {});
       }
       return reply.status(201).send({ job });
     } catch (err) {
@@ -268,7 +278,17 @@ export function registerKnowledge(
           return reply.status(429).send({ code: "quota_exhausted", message: "tenant budget exhausted" });
         }
       }
-      const [queryEmbedding] = await embedder.embed([q.q]);
+      let searchEmbedder: Embedder;
+      if (deps.embedder) {
+        searchEmbedder = deps.embedder;
+      } else {
+        try {
+          searchEmbedder = embedderForTenant(app.stores, tenantId, "RETRIEVAL_QUERY");
+        } catch {
+          return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+        }
+      }
+      const [queryEmbedding] = await searchEmbedder.embed([q.q]);
       const hits = searchActive(store, { tenantId, botId: bot.botId, queryEmbedding });
       return { hits };
     } catch {
@@ -294,6 +314,16 @@ export function registerKnowledge(
         assertTenantKeyUsable(tenantId, app.stores);
       } catch {
         return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+      }
+      let crawlEmbedder: Embedder;
+      if (deps.embedder) {
+        crawlEmbedder = deps.embedder;
+      } else {
+        try {
+          crawlEmbedder = embedderForTenant(app.stores, tenantId, "RETRIEVAL_DOCUMENT");
+        } catch {
+          return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
+        }
       }
       let maxPages = 5;
       if (typeof body.maxPages === "number" && Number.isInteger(body.maxPages)) {
@@ -332,7 +362,7 @@ export function registerKnowledge(
             }
           }
           if (!pageText || pageText.length < 20) continue;
-          const job = await ingestDocument(store, embedder, {
+          const job = await ingestDocument(store, crawlEmbedder, {
             jobId: randomUUID(),
             docId: randomUUID(),
             tenantId,
@@ -358,7 +388,7 @@ export function registerKnowledge(
         }
       }
       if (body.botId !== "__overview__") {
-        void refreshWebsiteOverview(store, embedder, tenantId, bot.botId).catch(() => {});
+        void refreshWebsiteOverview(store, crawlEmbedder, tenantId, bot.botId).catch(() => {});
       }
       return reply.status(201).send({ pages: jobs.length, jobs });
     } catch (err) {
