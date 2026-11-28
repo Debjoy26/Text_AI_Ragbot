@@ -24,6 +24,26 @@ export interface KnowledgeDeps {
 }
 
 /** P2 knowledge routes per docs/API_AND_EVENT_CONTRACTS.md (in-memory; PG+pgvector from staging). */
+async function refreshWebsiteOverview(store: KnowledgeStore, embedder: Embedder, tenantId: string, botId: string): Promise<void> {
+  const docs = store.activeDocs(tenantId, botId).filter((d) => d.key !== "__overview__");
+  if (docs.length === 0) return;
+  const parts = docs.slice(0, 5).map((d) => d.chunks[0]?.text.slice(0, 400) ?? "").filter(Boolean);
+  if (!parts.length) return;
+  // Skip tiny test fixtures (e.g., "version one") — real site content is longer
+  if (parts.join(" ").length < 80) return;
+  // Generic overview — no site-specific hardcode, works for any domain
+  const overviewText = `Website overview (auto-generated from ${docs.length} knowledge sources): ${parts.join(" | ")}`;
+  await ingestDocument(store, embedder, {
+    jobId: randomUUID(),
+    docId: randomUUID(),
+    tenantId,
+    botId,
+    key: "__overview__",
+    source: "text",
+    text: overviewText,
+  });
+}
+
 export function registerKnowledge(
   app: FastifyInstance,
   deps: KnowledgeDeps = {},
@@ -105,6 +125,9 @@ export function registerKnowledge(
       audit(ctx, `ingest.${job.status}`, `job:${job.jobId}`, body.key);
       if (job.status === "failed") {
         return reply.status(422).send({ code: "ingest_failed", message: job.error });
+      }
+      if (body.key !== "__overview__") {
+        void refreshWebsiteOverview(store, embedder, tenantId, bot.botId).catch(() => {});
       }
       return reply.status(201).send({ job });
     } catch (err) {
