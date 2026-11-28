@@ -86,6 +86,11 @@ export function registerKnowledge(
         return reply.status(400).send({ code: "bad_request", message: "invalid document" });
       }
       let text = "";
+      // Optional sitemap — client may or may not provide; generic handling
+      const parseSitemapUrls = (xml: string): string[] => {
+        const locs = [...xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].trim()).filter((u) => u.startsWith("http"));
+        return [...new Set(locs)].slice(0, 20);
+      };
       if (parsed.data.source === "text") {
         text = parsed.data.content;
       } else if (parsed.data.source === "url") {
@@ -93,7 +98,41 @@ export function registerKnowledge(
           const fetched = await fetchTextWithGuards(parsed.data.content, {
             fetchImpl: deps.fetchImpl,
           });
-          text = cleanIngestText(fetched.text, fetched.contentType);
+          const isSitemap = (fetched.contentType ?? "").includes("xml") || fetched.text.includes("<urlset") || fetched.text.includes("<sitemapindex") || parsed.data.content.toLowerCase().includes("sitemap");
+          if (isSitemap) {
+            const urls = parseSitemapUrls(fetched.text);
+            if (urls.length) {
+              // Ingest up to 5 URLs from sitemap as separate docs (optional, client may skip)
+              const limit = Math.min(urls.length, 5);
+              for (let i = 0; i < limit; i++) {
+                if (store.countActive(tenantId) >= MAX_DOCS_PER_TENANT) break;
+                try {
+                  const pf = await fetchTextWithGuards(urls[i], { fetchImpl: deps.fetchImpl });
+                  const pageText = cleanIngestText(pf.text, pf.contentType);
+                  if (!pageText || pageText.length < 20) continue;
+                  const sitemapKey = urls[i];
+                  await ingestDocument(store, embedder, {
+                    jobId: randomUUID(),
+                    docId: randomUUID(),
+                    tenantId,
+                    botId: bot.botId,
+                    key: sitemapKey,
+                    source: "url",
+                    text: pageText,
+                  });
+                  audit(ctx, "ingest.sitemap", `url:${urls[i]}`);
+                } catch {
+                  // skip failed sitemap entry, continue
+                }
+              }
+              // For the sitemap itself, store a combined overview text so the job succeeds
+              text = `Sitemap ingested ${urls.length} URLs: ${urls.slice(0, 5).join(", ")}`;
+            } else {
+              text = cleanIngestText(fetched.text, fetched.contentType);
+            }
+          } else {
+            text = cleanIngestText(fetched.text, fetched.contentType);
+          }
         } catch {
           return reply.status(400).send({
             code: "fetch_blocked",

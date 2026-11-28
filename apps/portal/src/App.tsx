@@ -345,6 +345,7 @@ function KnowledgeTab({ api, botId, run }: {
   const [key, setKey] = useState("welcome");
   const [text, setText] = useState("Our refund policy allows returns within 30 days.");
   const [url, setUrl] = useState("");
+  const [sitemap, setSitemap] = useState("");
   const [jobs, setJobs] = useState<{ id: string; status: string }[]>([]);
   async function ingest(source: "text" | "url", content: string) {
     const r = (await run("ingest", () =>
@@ -356,7 +357,7 @@ function KnowledgeTab({ api, botId, run }: {
     <div>
       <h2 style={{ marginTop: 0 }}>Knowledge</h2>
       <Card>
-        <p>Text, website URLs, or PDF bytes. Ingestion is validated, chunked, embedded and <em>atomically activated</em> — failures never replace live knowledge.</p>
+        <p>Text, website URLs, or PDF bytes. Ingestion is validated, chunked, embedded and <em>atomically activated</em> — failures never replace live knowledge. Sitemap is optional.</p>
         <label>Key (stable name per item; re-ingesting the same key replaces it atomically) <input value={key} onChange={(e) => setKey(e.target.value)} /></label>
       </Card>
       <Card>
@@ -369,6 +370,12 @@ function KnowledgeTab({ api, botId, run }: {
         <h3 style={{ marginTop: 0 }}>Website URL (SSRF-guarded fetch)</h3>
         <input value={url} onChange={(e) => setUrl(e.target.value)} size={60} placeholder="https://example.com/docs" />{" "}
         <button disabled={!api || !botId || !url} onClick={() => ingest("url", url)}>Ingest URL</button>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Sitemap (optional)</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Paste your XML sitemap URL if you have one (e.g. <code>https://example.com/sitemap.xml</code>). We will fetch up to 5 URLs from it. Skip if you don't have a sitemap — single URLs above work fine.</p>
+        <input value={sitemap} onChange={(e) => setSitemap(e.target.value)} size={60} placeholder="https://example.com/sitemap.xml" />{" "}
+        <button disabled={!api || !botId || !sitemap} onClick={() => ingest("url", sitemap)}>Ingest sitemap</button>
       </Card>
       <Card>
         <h3 style={{ marginTop: 0 }}>Recent jobs</h3>
