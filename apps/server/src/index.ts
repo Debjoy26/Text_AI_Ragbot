@@ -342,6 +342,29 @@ function isOverviewIntentLike(message: string): boolean {
 }
 
 /**
+ * Collapse repeated knowledge across hits (same nav strip from several pages).
+ * Generic — pure text comparison, no per-site assumptions.
+ */
+function dedupeSnippets(snippets: string[]): string[] {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  const out: string[] = [];
+  for (const s of snippets) {
+    const n = norm(s);
+    if (!n) continue;
+    if (out.some((k) => {
+      const kn = norm(k);
+      return kn === n || kn.includes(n) || (n.length > 60 && n.includes(kn));
+    })) continue;
+    for (let i = out.length - 1; i >= 0; i--) {
+      const kn = norm(out[i]);
+      if (kn.length > 0 && n.includes(kn) && n.length > kn.length) out.splice(i, 1);
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+/**
  * Short readable trim for fallbacks: first 1-2 sentences, capped.
  * Generic — no per-vertical hardcoding; keeps bubbles scannable.
  */
@@ -796,13 +819,19 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         } catch {
           // Fallback to cleaned structured bullets if generation fails (never hallucinate).
           // Same appealing shape as the model path: quick intro + 1-2 sentence bullets.
-          const fb = hits.slice(0, 3).map((h) => `- ${firstSentences(sanitizeForPrompt(h.text), 2, 280)}`).join("\n");
-          const fbCloser = pick(fb, [
-            "Which one would you like to explore?",
-            "Which of these should we dive into?",
-            "Let me know which one catches your eye!",
-          ]);
-          text = `Here's a quick overview:\n\n${fb}\n\n${fbCloser}`;
+          const fb = dedupeSnippets(hits.map((h) => sanitizeForPrompt(h.text).replace(/^\s*[-•]\s+/, "").trim())).slice(0, 3).map((s) => `- ${firstSentences(s, 2, 280)}`).join("\n");
+          if (!fb.trim()) {
+            text = NO_ANSWER_MESSAGE;
+            citations = [];
+            conversations.markUnresolved(parsed.data.sessionToken, message);
+          } else {
+            const fbCloser = pick(fb, [
+              "Which one would you like to explore?",
+              "Which of these should we dive into?",
+              "Let me know which one catches your eye!",
+            ]);
+            text = `Here's a quick overview:\n\n${fb}\n\n${fbCloser}`;
+          }
         }
       }
     } catch {

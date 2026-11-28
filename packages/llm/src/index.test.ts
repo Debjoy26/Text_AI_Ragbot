@@ -103,6 +103,35 @@ describe("fake llm provider", () => {
     expect(out).toContain("On this site you can explore:");
   });
 
+  it("collapses the same nav strip repeated across chunks instead of pasting it twice", async () => {
+    const llm = new FakeLlmProvider();
+    const blob = "Debjoy Sarkar — Software Developer portfolio nav text here. Visit for more.";
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: ["Rules:", "Approved knowledge:", `- ${blob}`, "- Debjoy Sarkar — Software Developer portfolio nav text here."].join("\n") },
+        { role: "user", content: "Tell me more about Stack?" },
+      ],
+    });
+    // Single surviving snippet → short-answer path, not the multi-bullet dump.
+    expect(out).toMatch(/Want me to go deeper|Want more detail|Happy to dig deeper/);
+    expect(out).not.toContain("Here's a quick overview");
+    const times = out.split("Debjoy Sarkar").length - 1;
+    expect(times).toBeLessThanOrEqual(1);
+  });
+
+  it("does not repeat the blob as trailing detail on short overviews", async () => {
+    const llm = new FakeLlmProvider();
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: ["Rules:", "Approved knowledge:", "- Debjoy Sarkar — Software Developer. Stack covers React."].join("\n") },
+        { role: "user", content: "what is this website about" },
+      ],
+    });
+    expect(out).toContain("On this site you can explore:");
+    const times = out.split("Debjoy Sarkar").length - 1;
+    expect(times).toBe(1);
+  });
+
   it("hears stretched greetings and never leaks auto-generated provenance", async () => {
     const llm = new FakeLlmProvider();
     for (const q of ["heiii", "helloooo", "hiii"]) {

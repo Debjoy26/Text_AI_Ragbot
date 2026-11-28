@@ -356,8 +356,10 @@ function buildOverviewReply(cleaned: string): string {
     // Bold topics render nicely in the widget; topics themselves are data-driven, never hardcoded.
     out += `\n\nOn this site you can explore:\n${topics.map((t) => `- **${t}**`).join("\n")}`;
   }
+  // Only add trailing detail when the knowledge is long enough to hold more
+  // than the intro — otherwise the same blob gets pasted twice.
   const rest = cleaned.slice(first.length).trim();
-  const detail = rest.length > 40 ? firstSentences(rest, 2, 300) : "";
+  const detail = rest.length > 40 && cleaned.length > 600 ? firstSentences(rest, 2, 300) : "";
   if (detail) out += `\n\n${detail}`;
   // NOTE: tests assert the "On this site you can explore:" header above stays fixed.
   out += `\n\n${pick(cleaned, [
@@ -406,7 +408,33 @@ function humanizeGeneric(text: string): string {
 }
 
 function cleanChunkForFake(text: string): string {
-  return humanizeGeneric(text);
+  // The knowledge block itself is bullet-formatted ("- chunk"); strip the
+  // marker so rendered answers don't come out as "- - text".
+  return humanizeGeneric(text).replace(/^\s*[-•]\s+/, "").trim();
+}
+
+/**
+ * Collapse repeated knowledge: drop empty, exact-duplicate, and fully-contained
+ * snippets (the same nav strip ingested from several pages). Keeps the longest
+ * version. Generic — pure text comparison, no per-site assumptions.
+ */
+function dedupeSnippets(snippets: string[]): string[] {
+  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
+  const out: string[] = [];
+  for (const s of snippets) {
+    const n = norm(s);
+    if (!n) continue;
+    if (out.some((k) => {
+      const kn = norm(k);
+      return kn === n || kn.includes(n) || (n.length > 60 && n.includes(kn));
+    })) continue;
+    for (let i = out.length - 1; i >= 0; i--) {
+      const kn = norm(out[i]);
+      if (kn.length > 0 && n.includes(kn) && n.length > kn.length) out.splice(i, 1);
+    }
+    out.push(s);
+  }
+  return out;
 }
 
 /** Fake deterministic provider — default locally/CI so no paid call ever happens. */
@@ -426,11 +454,13 @@ export class FakeLlmProvider implements LlmProvider {
       // Cut off anything after the knowledge block (prompt instructions must never leak into answers).
       const rawKnowledge = knowledgeMatch[1].split(/\nGuidance:/i)[0].trim();
       if (rawKnowledge && rawKnowledge !== "(none)") {
-        // Extract bullet lines and clean HTML/JSON/UI noise
-        const snippets = rawKnowledge
-          .split(/\n- /)
-          .map((s) => cleanChunkForFake(s))
-          .filter(Boolean);
+        // Extract bullet lines, clean HTML/JSON/UI noise, collapse repeats
+        const snippets = dedupeSnippets(
+          rawKnowledge
+            .split(/\n- /)
+            .map((s) => cleanChunkForFake(s))
+            .filter(Boolean),
+        );
         if (snippets.length === 0) {
           return `I don't have that information right now. If you leave your contact details, someone will follow up with an answer.`;
         }
