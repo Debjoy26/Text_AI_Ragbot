@@ -471,23 +471,37 @@ function BrandingPanel({ api, botId, run }: {
   run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [wmEnabled, setWmEnabled] = useState<boolean | null>(null);
   async function refresh() {
     if (!api || !botId) return;
     const r = (await run("branding-status", () => api!.getBranding(botId))) as unknown as { brandingAllowed: boolean } | undefined;
     if (r) setAllowed(r.brandingAllowed);
+    const w = (await run("watermark-status", () => api!.getBotWatermark(botId))) as unknown as { watermarkEnabled: boolean } | undefined;
+    if (w) setWmEnabled(w.watermarkEnabled);
   }
   useEffect(() => { void refresh(); }, [api, botId]);
   if (!botId) return null;
   return (
-    <Card>
-      <h3 style={{ marginTop: 0 }}>Advanced branding — provider-gated</h3>
-      <p style={{ color: "#64748b", fontSize: 13 }}>Client sees Appearance tab only when enabled for this bot. Basic widget works without it; enable if client wants custom display name, welcome, brand color, tone.</p>
-      <p>Allowed: <strong>{allowed === null ? "…" : allowed ? "yes — client can customize" : "no — basic only"}</strong></p>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button disabled={!api || allowed === true} onClick={() => run("branding-allow", () => api!.setBranding(botId, true)).then(() => refresh())}>Enable for this bot</button>
-        <button disabled={!api || allowed === false} onClick={() => run("branding-disable", () => api!.setBranding(botId, false)).then(() => refresh())}>Disable</button>
-      </div>
-    </Card>
+    <>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Advanced branding — provider-gated</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Client sees Appearance tab only when enabled for this bot. Basic widget works without it; enable if client wants custom display name, welcome, brand color, tone.</p>
+        <p>Allowed: <strong>{allowed === null ? "…" : allowed ? "yes — client can customize" : "no — basic only"}</strong></p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button disabled={!api || allowed === true} onClick={() => run("branding-allow", () => api!.setBranding(botId, true)).then(() => refresh())}>Enable for this bot</button>
+          <button disabled={!api || allowed === false} onClick={() => run("branding-disable", () => api!.setBranding(botId, false)).then(() => refresh())}>Disable</button>
+        </div>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Watermark — default on, provider can turn off per bot</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Every bot shows watermark branding by default. Turn off for this bot on client request.</p>
+        <p>Enabled: <strong>{wmEnabled === null ? "…" : wmEnabled ? "yes — watermark shown" : "no — hidden for this bot"}</strong></p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button disabled={!api || wmEnabled === true} onClick={() => run("wm-enable", () => api!.setBotWatermark(botId, true)).then(() => refresh())}>Show watermark</button>
+          <button disabled={!api || wmEnabled === false} onClick={() => run("wm-disable", () => api!.setBotWatermark(botId, false)).then(() => refresh())}>Hide for this bot</button>
+        </div>
+      </Card>
+    </>
   );
 }
 
@@ -523,6 +537,15 @@ function KillTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
   run: (l: string, f: () => Promise<unknown>, r?: () => void) => Promise<unknown>;
 }) {
+  const [wmText, setWmText] = useState("");
+  const [wmLink, setWmLink] = useState("");
+  const [wmCurrent, setWmCurrent] = useState<{ text: string; link: string | null } | null>(null);
+  async function refreshWm() {
+    if (!api) return;
+    const r = (await run("wm-get", () => api!.getWatermark())) as unknown as { watermark: { text: string; link: string | null } } | undefined;
+    if (r) { setWmCurrent(r.watermark); setWmText(r.watermark.text); setWmLink(r.watermark.link ?? ""); }
+  }
+  useEffect(() => { void refreshWm(); }, [api]);
   return (
     <div>
       <h2 style={{ marginTop: 0 }}>Global LLM kill switch</h2>
@@ -535,6 +558,14 @@ function KillTab({ api, reason, setReason, run }: {
           </button>
           <button disabled={!api} onClick={() => run("llm-resume", () => api!.llmResume())}>Resume</button>
         </div>
+      </Card>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Watermark — default on every bot</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Branding shown on every widget by default. Provider decides content here; turn off per bot in Bots → Branding on client request.</p>
+        <p>Current: <strong>{wmCurrent ? `${wmCurrent.text}${wmCurrent.link ? ` (${wmCurrent.link})` : ""}` : "…"}</strong></p>
+        <label>Text<br /><input value={wmText} onChange={(e) => setWmText(e.target.value)} size={40} placeholder="Powered by RAGbot" /></label><br /><br />
+        <label>Link (optional)<br /><input value={wmLink} onChange={(e) => setWmLink(e.target.value)} size={50} placeholder="https://yourbrand.com" /></label><br /><br />
+        <button disabled={!api || !wmText.trim()} onClick={() => run("wm-save", () => api!.setWatermark(wmText.trim(), wmLink.trim() || null)).then(() => refreshWm())}>Save watermark</button>
       </Card>
     </div>
   );

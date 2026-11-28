@@ -45,6 +45,9 @@ const CSS = `
 .rb-sug { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 16px; background: #f8fafc; color: #1e293b; font: 13px/1 system-ui; cursor: pointer; }
 .rb-sug:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
 .rb-sug:hover { background: #eef2ff; }
+.rb-watermark { font-size: 11px; color: #64748b; text-align: center; padding: 6px; border-top: 1px solid #e5e7eb; background: #f8fafc; }
+.rb-watermark a { color: #1d4ed8; text-decoration: none; }
+.rb-watermark a:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) { .rb-panel, .rb-btn { transition: none; } }
 `;
 
@@ -55,6 +58,7 @@ export interface WidgetUI {
   addSuggestions: (suggestions: string[]) => void;
   setThinking: (on: boolean) => void;
   applyConfig: (cfg: { displayName?: string | null; brandColor?: string | null }) => void;
+  setWatermark: (w: { text: string; link: string | null } | null) => void;
   destroy: () => void;
 }
 
@@ -78,7 +82,8 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
   panel.innerHTML = `
     <div class="rb-head"><span>RAGbot</span><button type="button" aria-label="Minimize chat">–</button></div>
     <div class="rb-list" aria-live="polite"></div>
-    <form class="rb-form"><input type="text" aria-label="Your message" placeholder="Ask a question…" /><button type="submit">Send</button></form>`;
+    <form class="rb-form"><input type="text" aria-label="Your message" placeholder="Ask a question…" /><button type="submit">Send</button></form>
+    <div class="rb-watermark" style="display:none"></div>`;
   root.appendChild(panel);
 
   const list = panel.querySelector(".rb-list") as HTMLElement;
@@ -172,6 +177,23 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
         btn.style.background = cfg.brandColor;
         const head = panel.querySelector(".rb-head") as HTMLElement | null;
         if (head) head.style.background = cfg.brandColor;
+      }
+    },
+    setWatermark: (w) => {
+      const el = panel.querySelector(".rb-watermark") as HTMLElement | null;
+      if (!el) return;
+      if (!w || !w.text) { el.style.display = "none"; el.textContent = ""; return; }
+      el.style.display = "block";
+      el.textContent = "";
+      if (w.link) {
+        const a = document.createElement("a");
+        a.href = w.link;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = w.text;
+        el.appendChild(a);
+      } else {
+        el.textContent = w.text;
       }
     },
     destroy: () => host.remove(),

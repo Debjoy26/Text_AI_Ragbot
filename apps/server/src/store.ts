@@ -50,6 +50,9 @@ export interface Stores {
   websiteConfigs: Map<string, WebsiteConfig>;
   /** P4 provider-gated advanced branding per bot — client sees option only when provider enables for that bot. */
   brandingAllowed: Set<string>;
+  /** Watermark branding — default on for every bot; provider decides content, can turn off per bot on client request. */
+  watermark: { text: string; link: string | null };
+  watermarkDisabled: Set<string>;
 }
 
 export const MAX_UNANSWERED = 500;
@@ -78,6 +81,8 @@ export function createStores(): Stores {
     grants: new Map(),
     websiteConfigs: new Map(),
     brandingAllowed: new Set<string>(),
+    watermark: { text: "Powered by RAGbot", link: null },
+    watermarkDisabled: new Set<string>(),
   };
 }
 

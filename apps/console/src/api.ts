@@ -81,6 +81,20 @@ export function createConsole(apiBase: string, token: string) {
       method: "POST",
       body: JSON.stringify({ enabled }),
     }),
+  getWatermark: () =>
+    call<{ watermark: { text: string; link: string | null } }>(`/p/watermark`),
+  setWatermark: (text: string, link: string | null) =>
+    call<{ watermark: { text: string; link: string | null } }>(`/p/watermark`, {
+      method: "POST",
+      body: JSON.stringify({ text, link }),
+    }),
+  getBotWatermark: (botId: string) =>
+    call<{ botId: string; watermarkEnabled: boolean }>(`/p/bots/${botId}/watermark`),
+  setBotWatermark: (botId: string, enabled: boolean) =>
+    call<{ botId: string; watermarkEnabled: boolean }>(`/p/bots/${botId}/watermark`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
   };
 }
 

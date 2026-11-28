@@ -5,7 +5,7 @@
  * Every cached answer requires fresh valid status; fail closed past expiry.
  */
 import { isStatusValidForFaq, STATUS_TTL_SECONDS, type Manifest, type StatusToken } from "@ragbot/shared";
-import { createSession, fetchManifest, fetchStatus, fetchWebsiteConfig, postChat, type WidgetConfig } from "./api.js";
+import { createSession, fetchManifest, fetchStatus, fetchWatermark, fetchWebsiteConfig, postChat, type WidgetConfig } from "./api.js";
 import { evaluateAnswer } from "./gate.js";
 import { matchFaq } from "./matcher.js";
 import { createWidgetUI } from "./ui.js";
@@ -96,9 +96,11 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
   }
 
   let websiteConfig: Awaited<ReturnType<typeof fetchWebsiteConfig>> | null = null;
+  let watermark: Awaited<ReturnType<typeof fetchWatermark>> | null = null;
   try {
     [manifest, status] = await Promise.all([fetchManifest(cfg), fetchStatus(cfg)]);
     try { websiteConfig = await fetchWebsiteConfig(cfg); } catch { /* optional */ }
+    try { watermark = await fetchWatermark(cfg); } catch { /* optional */ }
   } catch {
     ui.setState("error");
     ui.addMessage("notice", "Could not load the assistant. Please reload.");
@@ -110,6 +112,7 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
   }
   ui.setState("ready");
   if (websiteConfig) ui.applyConfig({ displayName: websiteConfig.displayName, brandColor: websiteConfig.brandColor });
+  ui.setWatermark(watermark);
   if (websiteConfig?.welcomeMessage) ui.addMessage("bot", websiteConfig.welcomeMessage);
   // Conversation starters §6 — grounded in manifest FAQs, not fixed for every client; respects startersEnabled
   if (websiteConfig?.startersEnabled === false) {

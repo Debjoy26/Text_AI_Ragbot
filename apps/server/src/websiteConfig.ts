@@ -92,6 +92,66 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
     }
   });
 
+  // Watermark branding — default on for every bot, provider decides content, can turn off per bot on client request
+  app.get("/p/watermark", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      return { watermark: stores.watermark };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/watermark", async (req, reply) => {
+    try {
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const body = req.body as { text?: unknown; link?: unknown };
+      if (typeof body.text !== "string" || !body.text.trim() || body.text.trim().length > 80) {
+        return reply.status(400).send({ code: "bad_request", message: "text required (1-80 chars)" });
+      }
+      const link = body.link === null || body.link === undefined || body.link === "" ? null : String(body.link);
+      if (link && link.length > 500) return reply.status(400).send({ code: "bad_request", message: "link too long" });
+      stores.watermark = { text: body.text.trim(), link };
+      audit(ctx as never, "watermark.update", "global", body.text.trim());
+      return { watermark: stores.watermark };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/bots/:botId/watermark", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const botId = (req.params as { botId: string }).botId;
+      const bot = stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      const body = req.body as { enabled?: unknown };
+      if (typeof body.enabled !== "boolean") return reply.status(400).send({ code: "bad_request", message: "enabled boolean required" });
+      if (body.enabled) stores.watermarkDisabled.delete(botId);
+      else stores.watermarkDisabled.add(botId);
+      audit({ tenantId: bot.tenantId, actor: "provider", role: "provider" } as never, "watermark.toggle", `bot:${botId}`, String(body.enabled));
+      return { botId, watermarkEnabled: body.enabled };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.get("/p/bots/:botId/watermark", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const botId = (req.params as { botId: string }).botId;
+      const bot = stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      return { botId, watermarkEnabled: !stores.watermarkDisabled.has(botId) };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
   // Public widget config — no auth, only public fields, filtered by bot existence
   app.get("/m/:botId/config", async (req, reply) => {
     const botId = (req.params as { botId: string }).botId;
@@ -108,5 +168,14 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
         startersEnabled: cfg.startersEnabled,
       },
     };
+  });
+
+  // Public watermark for widget — default on, provider can turn off per bot
+  app.get("/m/:botId/watermark", async (req, reply) => {
+    const botId = (req.params as { botId: string }).botId;
+    const bot = stores.bots.get(botId) || [...stores.bots.values()].find((b) => b.publicWidgetId === botId);
+    if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+    if (stores.watermarkDisabled.has(bot.botId)) return { watermark: null };
+    return { watermark: stores.watermark };
   });
 }

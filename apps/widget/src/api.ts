@@ -33,6 +33,17 @@ export async function fetchWebsiteConfig(cfg: WidgetConfig): Promise<{ displayNa
   }
 }
 
+export async function fetchWatermark(cfg: WidgetConfig): Promise<{ text: string; link: string | null } | null> {
+  try {
+    const res = await fetch(`${cfg.cdnBase}/m/${cfg.botId}/watermark`);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { watermark?: { text: string; link: string | null } | null };
+    return body.watermark ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function createSession(
   cfg: WidgetConfig,
   args: { publicWidgetId: string; origin: string; challenge?: string },
