@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, createClient } from "./api.js";
+import "./responsive.css";
 
 declare global {
   interface Window {
@@ -208,7 +209,7 @@ export default function App() {
   ];
 
   return (
-    <div style={{ fontFamily: "system-ui", background: "#f8fafc", minHeight: "100vh" }}>
+    <div className="rb-page">
       <header style={{ background: "#0f172a", color: "#fff", padding: "12px 20px", display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>RAGbot Client Portal</strong>
         {tenantId ? (
@@ -217,15 +218,15 @@ export default function App() {
           <span style={{ fontSize: 13, color: "#fbbf24" }}>Not signed in</span>
         )}
       </header>
-      <div style={{ display: "flex", maxWidth: 1080, margin: "0 auto" }}>
-        <nav style={{ width: 170, padding: "16px 8px 16px 20px", display: "flex", flexDirection: "column", gap: 4 }}>
+      <div className="rb-layout">
+        <nav className="rb-nav">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => { setTab(t.id); setNotice(null); }}
               disabled={t.id !== "service" && !api}
               style={{
-                textAlign: "left", padding: "8px 12px", borderRadius: 8, cursor: "pointer",
+                padding: "8px 12px", borderRadius: 8, cursor: "pointer",
                 border: tab === t.id ? "1px solid #1d4ed8" : "1px solid transparent",
                 background: tab === t.id ? "#dbeafe" : "transparent", fontWeight: tab === t.id ? 700 : 400,
               }}
@@ -234,7 +235,7 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <main style={{ flex: 1, padding: 20 }}>
+        <main className="rb-main">
           {notice && (
             <p style={{ background: notice.kind === "ok" ? "#dcfce7" : "#fee2e2", padding: 10, borderRadius: 8 }}>
               {busy ? "Working… " : ""}{notice.text}

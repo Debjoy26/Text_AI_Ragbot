@@ -19,15 +19,19 @@ export interface WidgetCallbacks {
 
 const CSS = `
 :host { all: initial; }
-.rb-btn { all: unset; position: fixed; right: 20px; bottom: 20px; width: 56px; height: 56px;
+.rb-btn { all: unset; position: fixed; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px)); width: 56px; height: 56px;
   border-radius: 50%; background: #1d4ed8; color: #fff; font: 600 24px/1 system-ui;
   display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 2147483000; }
 .rb-btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
-.rb-panel { position: fixed; right: 20px; bottom: 88px; width: min(360px, calc(100vw - 40px));
+.rb-panel { position: fixed; right: calc(20px + env(safe-area-inset-right, 0px)); bottom: calc(88px + env(safe-area-inset-bottom, 0px)); width: min(360px, calc(100vw - 40px));
   height: min(520px, calc(100dvh - 120px)); background: #fff; color: #111;
   border: 1px solid #d1d5db; border-radius: 12px; display: flex; flex-direction: column;
   font: 14px/1.45 system-ui, sans-serif; z-index: 2147483000; overflow: hidden; }
 .rb-panel:not([data-state="expanded"]) { display: none; }
+@media (max-width: 480px) {
+  .rb-btn { bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important; width: 52px; height: 52px; }
+  .rb-panel { right: calc(16px + env(safe-area-inset-right, 0px)) !important; left: calc(16px + env(safe-area-inset-left, 0px)) !important; width: auto !important; bottom: calc(80px + env(safe-area-inset-bottom, 0px)) !important; height: min(70dvh, 520px); border-radius: 14px; }
+}
 .rb-head { padding: 10px 12px; background: #1d4ed8; color: #fff; font-weight: 600;
   display: flex; justify-content: space-between; align-items: center; }
 .rb-head button { all: unset; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
@@ -41,8 +45,8 @@ const CSS = `
 .rb-bullet { display: flex; gap: 6px; margin: 2px 0; }
 .rb-bullet::before { content: "•"; flex-shrink: 0; }
 .rb-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e5e7eb; }
-.rb-form input { flex: 1; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; }
-.rb-form button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; }
+.rb-form input { flex: 1; min-width: 0; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; font-size: 16px; }
+.rb-form button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; flex-shrink: 0; }
 .rb-form button:focus-visible, .rb-form input:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
 .rb-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 2px; }
 .rb-sug { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 16px; background: #f8fafc; color: #1e293b; font: 13px/1 system-ui; cursor: pointer; }
@@ -51,6 +55,10 @@ const CSS = `
 .rb-watermark { font-size: 11px; color: #64748b; text-align: center; padding: 6px; border-top: 1px solid #e5e7eb; background: #f8fafc; }
 .rb-watermark a { color: #1d4ed8; text-decoration: none; }
 .rb-watermark a:hover { text-decoration: underline; }
+@media (max-width: 480px) {
+  .rb-msg { max-width: 92%; }
+  .rb-sug { padding: 8px 12px; font-size: 14px; }
+}
 @media (prefers-reduced-motion: reduce) { .rb-panel, .rb-btn { transition: none; } }
 `;
 
