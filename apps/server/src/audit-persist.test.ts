@@ -55,6 +55,7 @@ function fakePgPool(captured: { text: string; params: unknown[] }[]) {
     if (text.includes("FROM branding_allowed")) return { rows: [{ bot_id: "b2", enabled: true }] };
     if (text.includes("FROM watermark_global")) return { rows: [{ text: "Powered by RAGbot", link: null }] };
     if (text.includes("FROM watermark_override") || text.includes("FROM watermark_disabled")) return { rows: [] };
+    if (text.includes("FROM global_flags")) return { rows: [{ value: "1" }] };
     if (text.includes("FROM documents")) {
       return { rows: [{ id: "d1", tenant_id: TID, bot_id: "b2", source: "text", uri: "k", status: "active", version: 1 }] };
     }
@@ -145,6 +146,7 @@ describe("hydrate everything without duplication (cold-start persistence)", () =
     expect(stores.tenantKeys.size).toBe(1);
     expect(stores.websiteConfigs.size).toBe(1);
     expect(stores.brandingAllowed.size).toBe(1);
+    expect(stores.flags.llmStopped).toBe(true);
     expect(stores.watermark.text).toBe("Powered by RAGbot");
     expect(stores.watermarkDisabled.size).toBe(0);
     expect(knowledge.docs.size).toBe(1);

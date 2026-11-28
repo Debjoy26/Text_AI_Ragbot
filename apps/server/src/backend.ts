@@ -4,11 +4,13 @@ import {
   type AccountProfileRow,
   BotRepo,
   FaqRepo,
+  GlobalFlagsRepo,
   KnowledgeRepo,
   MessageRepo,
   OriginRepo,
   OutboxRepo,
   RequestRepo,
+  type RowsDb,
   SubscriptionRepo,
   TenantKeyRepo,
   TenantRepo,
@@ -56,7 +58,7 @@ export class Backend {
     try {
       // Direct pool queries bypass RLS when connected as postgres/service_role (Supabase superuser).
       const accRes = await this.pg.pool.query(
-        `SELECT id, tenant_id, primary_email, org_name, industry, website_urls, country, timezone, logo_url, brand_color, billing_name, billing_email, billing_phone, billing_address, tax_number, contact_card, terms_version, terms_accepted_at FROM accounts`,
+        `SELECT id, tenant_id, primary_email, org_name, industry, website_urls, country, timezone, logo_url, brand_color, billing_name, billing_email, billing_phone, billing_address, tax_number, contact_card, terms_version, terms_accepted_at, created_at FROM accounts`,
       );
       for (const row of (accRes.rows as Record<string, unknown>[])) {
         const tenantId = String((row as Record<string, unknown>).tenant_id);
@@ -73,6 +75,9 @@ export class Backend {
         this.stores.accounts.set(tenantId, {
           id: String((row as Record<string, unknown>).id),
           tenantId,
+          createdAt: (row as Record<string, unknown>).created_at
+            ? new Date((row as Record<string, unknown>).created_at as string).toISOString()
+            : new Date(0).toISOString(),
           profile: {
             primaryEmail: String((row as Record<string, unknown>).primary_email),
             orgName: (row as Record<string, unknown>).org_name ? String((row as Record<string, unknown>).org_name) : null,
@@ -94,7 +99,7 @@ export class Backend {
         });
       }
 
-      const botRes = await this.pg.pool.query(`SELECT bot_id, tenant_id, public_widget_id, status FROM bots`);
+      const botRes = await this.pg.pool.query(`SELECT bot_id, tenant_id, public_widget_id, status, created_at FROM bots`);
       for (const row of (botRes.rows as Record<string, unknown>[])) {
         const botId = String((row as Record<string, unknown>).bot_id);
         this.stores.bots.set(botId, {
@@ -103,6 +108,9 @@ export class Backend {
           publicWidgetId: String((row as Record<string, unknown>).public_widget_id),
           status: String((row as Record<string, unknown>).status),
           contact: null,
+          createdAt: (row as Record<string, unknown>).created_at
+            ? new Date((row as Record<string, unknown>).created_at as string).toISOString()
+            : new Date(0).toISOString(),
         });
       }
 
@@ -273,6 +281,12 @@ export class Backend {
             this.stores.watermarkDisabled.add(String((row as Record<string, unknown>).bot_id));
           }
         }
+      } catch {}
+      // Global safety switches (011 table may not exist on old DBs — non-fatal)
+      try {
+        const flagRes = await this.pg.pool.query(`SELECT value FROM global_flags WHERE key = 'llm_stopped'`);
+        const v = (flagRes.rows as Record<string, unknown>[])[0];
+        if (v) this.stores.flags.llmStopped = String(v.value) === "1";
       } catch {}
     } catch (err) {
       console.error("hydrate failed (non-fatal, starting with empty memory):", err);
@@ -463,6 +477,23 @@ export class Backend {
       await BotRepo.setStatus(db, botId, status);
       await SubscriptionRepo.setStatus(db, botId, status, reason);
     });
+  }
+
+  /**
+   * Persist the global LLM kill switch. Throws on PG failure so the route
+   * can fail fast instead of silently losing the switch on the next rebuild.
+   * No-op on memory backend. Direct pool query (no tenant scope — the table
+   * is global and the service role bypasses RLS).
+   */
+  async mirrorLlmFlag(stopped: boolean): Promise<void> {
+    if (!this.pg) return;
+    // Single-statement upsert: connect a client directly (no tenant scope — the table is global).
+    const client = await this.pg.pool.connect();
+    try {
+      await GlobalFlagsRepo.set(client as unknown as RowsDb, "llm_stopped", stopped ? "1" : "0");
+    } finally {
+      client.release();
+    }
   }
 
   /**

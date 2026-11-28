@@ -17,6 +17,21 @@ export const TenantRepo = {
   },
 };
 
+/** Platform-wide safety switches (e.g. the global LLM stop). Tiny table, upsert-only. */
+export const GlobalFlagsRepo = {
+  async set(db: RowsDb, key: string, value: string): Promise<void> {
+    await db.query(
+      "INSERT INTO global_flags (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+      [key, value],
+    );
+  },
+  async get(db: RowsDb, key: string): Promise<string | null> {
+    const res = await db.query("SELECT value FROM global_flags WHERE key = $1", [key]);
+    if (!res.rows.length) return null;
+    return String((res.rows[0] as Record<string, unknown>).value);
+  },
+};
+
 /**
  * Accounts: PII is nulled on offboarding (UPDATE, never DELETE — ledger rows
  * stay for the 12-month audit rule; login is severed by dropping the link).

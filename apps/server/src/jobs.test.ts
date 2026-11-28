@@ -12,6 +12,7 @@ function setup(endAt: Date, now: Date) {
   stores.accounts.set(TID, {
     id: "a1",
     tenantId: TID,
+    createdAt: "2026-11-26T00:00:00.000Z",
     profile: {
       primaryEmail: "owner@example.com",
       orgName: null,

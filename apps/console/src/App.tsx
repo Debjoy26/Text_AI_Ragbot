@@ -35,7 +35,7 @@ export default function App() {
   });
   const [token, setToken] = useState(() => { try { return localStorage.getItem("ragbot.consoleToken") ?? ""; } catch { return ""; } });
   const [googleClientId, setGoogleClientId] = useState(() => { try { return localStorage.getItem("ragbot.consoleGoogleClientId") ?? import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } catch { return import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""; } });
-  const [tab, setTab] = useState<"queue" | "clients" | "bots" | "alerts" | "kill" | "branding">("queue");
+  const [tab, setTab] = useState<"requests" | "clients" | "bots" | "usage-alerts" | "kill-switches" | "watermark" | "branding">("requests");
   const [out, setOut] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [reason, setReason] = useState("recorded decision");
@@ -195,18 +195,18 @@ export default function App() {
       </header>
       <div className="rb-layout">
         <nav className="rb-nav">
-          {(["queue", "clients", "bots", "alerts", "kill", "branding"] as const).map((t) => (
+          {(["requests", "clients", "bots", "usage-alerts", "kill-switches", "watermark", "branding"] as const).map((t) => (
             <button
               key={t}
               onClick={() => { setTab(t); setOut(null); }}
               disabled={!api}
               style={{
-                padding: "8px 12px", borderRadius: 8, cursor: "pointer",
+                padding: "8px 12px", borderRadius: 8, cursor: "pointer", textTransform: "capitalize",
                 border: tab === t ? "1px solid #1d4ed8" : "1px solid transparent",
                 background: tab === t ? "#dbeafe" : "transparent", fontWeight: tab === t ? 700 : 400,
               }}
             >
-              {t === "queue" ? "Requests" : t === "clients" ? "Clients" : t === "bots" ? "Bots" : t === "alerts" ? "Usage alerts" : t === "kill" ? "Kill switches" : "Branding"}
+              {t === "requests" ? "Requests" : t === "clients" ? "Clients" : t === "bots" ? "Bots" : t === "usage-alerts" ? "Usage alerts" : t === "kill-switches" ? "Kill switches" : t === "watermark" ? "Watermark" : "Global appearance"}
             </button>
           ))}
         </nav>
@@ -236,11 +236,12 @@ export default function App() {
               </details>
             </Card>
           )}
-          {tab === "queue" && <QueueTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "requests" && <QueueTab api={api} reason={reason} setReason={setReason} run={run} />}
           {tab === "clients" && <ClientsTab api={api} run={run} />}
           {tab === "bots" && <BotsTab api={api} reason={reason} setReason={setReason} run={run} />}
-          {tab === "alerts" && <AlertsTab api={api} run={run} />}
-          {tab === "kill" && <KillTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "usage-alerts" && <AlertsTab api={api} run={run} />}
+          {tab === "kill-switches" && <KillTab api={api} reason={reason} setReason={setReason} run={run} />}
+          {tab === "watermark" && <WatermarkTab api={api} run={run} />}
           {tab === "branding" && <BrandingTab api={api} run={run} />}
         </main>
       </div>
@@ -260,7 +261,7 @@ function ClientsTab({ api, run }: {
   api: ReturnType<typeof createConsole> | null;
   run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
-  const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[]>([]);
+  const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; createdAt: string; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[]>([]);
   const [q, setQ] = useState("");
   async function refresh() {
     if (!api) return;
@@ -269,12 +270,14 @@ function ClientsTab({ api, run }: {
   }
   useEffect(() => { void refresh(); }, [api]);
   const needle = q.trim().toLowerCase();
-  const shown = !needle ? items : items.filter((c) =>
+  const matched = !needle ? items : items.filter((c) =>
     (c.orgName ?? "").toLowerCase().includes(needle) ||
     c.email.toLowerCase().includes(needle) ||
     c.tenantId.toLowerCase().includes(needle) ||
     c.bots.some((b) => b.publicWidgetId.toLowerCase().includes(needle) || b.botId.toLowerCase().includes(needle)),
   );
+  // Newest first — latest signups on top.
+  const shown = [...matched].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   return (
     <div>
       <h2 style={{ marginTop: 0 }}>Clients {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({shown.length}/{items.length})</span>}</h2>
@@ -445,26 +448,31 @@ function BotsTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
   run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
-  const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[]>([]);
+  const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }[]>([]);
   const [selected, setSelected] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
   const needle = q.trim().toLowerCase();
-  const shown = !needle ? items : items.filter((b) =>
+  const matched = !needle ? items : items.filter((b) =>
     b.publicWidgetId.toLowerCase().includes(needle) ||
     b.botId.toLowerCase().includes(needle) ||
     b.tenantId.toLowerCase().includes(needle) ||
     b.status.toLowerCase().includes(needle) ||
     (b.contact ?? "").toLowerCase().includes(needle),
   );
+  // Newest first — latest provisioned bots on top.
+  const shown = [...matched].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""));
   async function refresh() {
     if (!api) return;
     const r = (await run("bots", () => api!.bots(), undefined, { quiet: true })) as unknown as
-      { bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[] } | undefined;
+      { bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }[] } | undefined;
     if (r) {
       setItems(r.bots);
-      if (!r.bots.some((b) => b.botId === selected) && r.bots.length > 0) setSelected(r.bots[0].botId);
+      if (!r.bots.some((b) => b.botId === selected) && r.bots.length > 0) {
+        const newest = [...r.bots].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0];
+        if (newest) setSelected(newest.botId);
+      }
     }
   }
   useEffect(() => { void refresh(); }, [api]);
@@ -675,6 +683,27 @@ function KillTab({ api, reason, setReason, run }: {
   api: ReturnType<typeof createConsole> | null; reason: string; setReason: (s: string) => void;
   run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Global LLM kill switch</h2>
+      <Card>
+        <p><strong>Stops all LLM calls platform-wide, immediately.</strong> Budgets, per-bot switches, and WAF stay as they are. Use for cost spikes or incidents — then resume when clear. The switch is stored in the database, so it survives redeploys.</p>
+        <ReasonBox reason={reason} setReason={setReason} />
+        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+          <button disabled={!api || !reason} onClick={() => run("llm-stop", () => api!.llmStop(reason))} style={{ background: "#b91c1c", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}>
+            Stop all LLM calls
+          </button>
+          <button disabled={!api} onClick={() => run("llm-resume", () => api!.llmResume())}>Resume</button>
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function WatermarkTab({ api, run }: {
+  api: ReturnType<typeof createConsole> | null;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
+}) {
   const [wmText, setWmText] = useState("");
   const [wmLink, setWmLink] = useState("");
   const [wmCurrent, setWmCurrent] = useState<{ text: string; link: string | null } | null>(null);
@@ -686,19 +715,8 @@ function KillTab({ api, reason, setReason, run }: {
   useEffect(() => { void refreshWm(); }, [api]);
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Global LLM kill switch</h2>
+      <h2 style={{ marginTop: 0 }}>Watermark — shown on every widget</h2>
       <Card>
-        <p><strong>Stops all LLM calls platform-wide, immediately.</strong> Budgets, per-bot switches, and WAF stay as they are. Use for cost spikes or incidents — then resume when clear.</p>
-        <ReasonBox reason={reason} setReason={setReason} />
-        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
-          <button disabled={!api || !reason} onClick={() => run("llm-stop", () => api!.llmStop(reason))} style={{ background: "#b91c1c", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}>
-            Stop all LLM calls
-          </button>
-          <button disabled={!api} onClick={() => run("llm-resume", () => api!.llmResume())}>Resume</button>
-        </div>
-      </Card>
-      <Card>
-        <h3 style={{ marginTop: 0 }}>Watermark — default on every bot</h3>
         <p style={{ color: "#64748b", fontSize: 13 }}>Branding shown on every widget by default. Provider decides content here; turn off per bot in Bots → Branding on client request.</p>
         <p>Current: <strong>{wmCurrent ? `${wmCurrent.text}${wmCurrent.link ? ` (${wmCurrent.link})` : ""}` : "…"}</strong></p>
         <label>Text<br /><input value={wmText} onChange={(e) => setWmText(e.target.value)} size={40} placeholder="Powered by RAGbot" /></label><br /><br />
@@ -736,7 +754,7 @@ function BrandingTab({ api, run }: {
   useEffect(() => { void load(); }, [api]);
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Branding — global appearance for all bots</h2>
+      <h2 style={{ marginTop: 0 }}>Global appearance — defaults for all bots</h2>
       <Card>
         <p style={{ color: "#64748b", fontSize: 13 }}>Provider-wide defaults applied to every bot widget. A client's per-bot Appearance (when you enable advanced branding for that bot) overrides these. Leave blank to keep built-in defaults.</p>
         {!loaded ? <p style={{ color: "#64748b" }}>Loading…</p> : (

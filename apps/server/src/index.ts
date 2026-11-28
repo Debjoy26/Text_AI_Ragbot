@@ -1076,6 +1076,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       }
       stores.flags.llmStopped = true;
       audit(ctx, "llm.stop", "global", body.reason);
+      await app.backend.mirrorLlmFlag(true);
       return { llmStopped: true };
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -1088,6 +1089,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       const ctx = await requireProvider(req);
       stores.flags.llmStopped = false;
       audit(ctx, "llm.resume", "global");
+      await app.backend.mirrorLlmFlag(false);
       return { llmStopped: false };
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;

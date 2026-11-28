@@ -51,7 +51,7 @@ export function registerOnboarding(
       const tenantId = ctx.tenantId as string;
       const id = randomUUID();
       const now = new Date().toISOString();
-      stores.accounts.set(tenantId, { id: randomUUID(), tenantId, profile: parsed.data.profile });
+      stores.accounts.set(tenantId, { id: randomUUID(), tenantId, profile: parsed.data.profile, createdAt: now });
       const { intendedUse, expectedTraffic, plannedSources, requestedPlan } = parsed.data;
       const stored: StoredServiceRequest = {
         id,
@@ -150,6 +150,7 @@ export function registerOnboarding(
       stores.accounts.set(tenantId, {
         id: randomUUID(),
         tenantId,
+        createdAt: now,
         profile: {
           primaryEmail: identity.email,
           orgName: null,
@@ -333,6 +334,7 @@ export function registerOnboarding(
           publicWidgetId: b.publicWidgetId,
           status: b.status,
           contact: b.contact ?? null,
+          createdAt: b.createdAt,
         })),
       };
     } catch (err) {
@@ -501,6 +503,7 @@ export function registerOnboarding(
           tenantId: a.tenantId,
           email: a.profile.primaryEmail,
           orgName: a.profile.orgName,
+          createdAt: a.createdAt,
           bots: bots.map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status })),
           status: bots.length === 0 ? "no-bots" : statuses.has("active") ? "active" : [...statuses][0],
         };

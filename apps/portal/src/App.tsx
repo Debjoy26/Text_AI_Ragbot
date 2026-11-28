@@ -196,15 +196,15 @@ export default function App() {
   }
 
   const tabs: { id: Tab; label: string }[] = [
-    { id: "dashboard", label: "Dashboard" },
-    { id: "service", label: "Service" },
-    { id: "knowledge", label: "Knowledge" },
+    { id: "dashboard", label: "Overview" },
+    { id: "service", label: "Service request" },
+    { id: "knowledge", label: "Knowledge sources" },
     { id: "faqs", label: "FAQs" },
-    { id: "origins", label: "Origins" },
-    { id: "team", label: "Team" },
-    { id: "subscription", label: "Subscription" },
-    { id: "unanswered", label: "Unanswered" },
-    { id: "install", label: "Install" },
+    { id: "origins", label: "Allowed origins" },
+    { id: "team", label: "Team & access" },
+    { id: "subscription", label: "Subscription & keys" },
+    { id: "unanswered", label: "Unanswered questions" },
+    { id: "install", label: "Install snippet" },
     { id: "appearance", label: "Appearance (provider-managed)" },
   ];
 
@@ -294,7 +294,7 @@ function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
   if (!api) return <Card><p>Sign in to see your bots.</p></Card>;
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Dashboard</h2>
+      <h2 style={{ marginTop: 0 }}>Overview</h2>
       {(bots ?? []).length === 0 && (
         <Card>
           <p>No bots yet. <button onClick={() => setTab("service")}>Request a service</button> — approval creates your first bot.</p>
@@ -392,7 +392,7 @@ function KnowledgeTab({ api, botId, run }: {
   }
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Knowledge</h2>
+      <h2 style={{ marginTop: 0 }}>Knowledge sources</h2>
       <Card>
         <p>Text, website URLs, or PDF bytes. Ingestion is validated, chunked, embedded and <em>atomically activated</em> — failures never replace live knowledge. Sitemap is optional.</p>
         <label>Key (stable name per item; re-ingesting the same key replaces it atomically) <input value={key} onChange={(e) => setKey(e.target.value)} /></label>
@@ -542,7 +542,7 @@ function TeamTab({ api, run }: {
   const [email, setEmail] = useState("");
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Team</h2>
+      <h2 style={{ marginTop: 0 }}>Team &amp; access</h2>
       <Card>
         <p>Invite a teammate by email. They join as <strong>Member</strong> on first Google sign-in (members can manage knowledge, but never members, origins, or grants — Owner only).</p>
         <input value={email} onChange={(e) => setEmail(e.target.value)} size={40} placeholder="colleague@company.com" />{" "}
@@ -604,7 +604,7 @@ function SubscriptionTab({ api, botId, run }: {
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Subscription</h2>
+      <h2 style={{ marginTop: 0 }}>Subscription &amp; keys</h2>
       <Card>
         <p>Billing is manual/offline — the provider records your plan after payment. There is no grace period: service stops at the end date (with 7-day and 1-day email reminders).</p>
         <button disabled={!api || !botId} onClick={() => run("subscription", async () => {

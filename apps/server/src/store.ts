@@ -27,9 +27,9 @@ export interface TenantKeyEntry {
 }
 
 export interface Stores {
-  accounts: Map<string, { id: string; tenantId: string; profile: AccountProfile }>;
+  accounts: Map<string, { id: string; tenantId: string; profile: AccountProfile; createdAt: string }>;
   requests: Map<string, StoredServiceRequest>;
-  bots: Map<string, { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }>;
+  bots: Map<string, { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }>;
   subscriptions: Map<string, Subscription>;
   origins: Map<string, Set<string>>;
   /** P4 kill switches: global LLM stop. Per-bot kill = subscription suspend + tombstone. */
@@ -108,7 +108,7 @@ export function provisionBot(
     limits: { messages: 5000, tokensIn: 100000, tokensOut: 50000 },
     paymentRef: null,
   };
-  stores.bots.set(botId, { botId, tenantId, publicWidgetId, status: "active", contact: null });
+  stores.bots.set(botId, { botId, tenantId, publicWidgetId, status: "active", contact: null, createdAt: now.toISOString() });
   stores.subscriptions.set(botId, subscription);
   return { botId, tenantId: subscription.tenantId, publicWidgetId, subscription };
 }

@@ -3,6 +3,7 @@ import {
   AccountRepo,
   BotRepo,
   FaqRepo,
+  GlobalFlagsRepo,
   KnowledgeRepo,
   MessageRepo,
   OriginRepo,
@@ -80,6 +81,16 @@ describe("pg repositories (fake client)", () => {
     await UserRepo.upsertLink(fakeDb([], ulog), { tenantId: "t", accountId: "a1", googleSub: "g1", email: "owner@example.com", role: "owner" });
     expect(ulog[0]).toContain("INSERT INTO users");
     expect(ulog[0]).toContain("ON CONFLICT (account_id, email)");
+  });
+
+  it("upserts and reads global safety flags", async () => {
+    const log: string[] = [];
+    const db = fakeDb([{ value: "1" }], log);
+    await GlobalFlagsRepo.set(db, "llm_stopped", "1");
+    expect(log[0]).toContain("INSERT INTO global_flags");
+    expect(log[0]).toContain("ON CONFLICT (key) DO UPDATE");
+    expect(await GlobalFlagsRepo.get(db, "llm_stopped")).toBe("1");
+    expect(await GlobalFlagsRepo.get(fakeDb([]), "missing")).toBeNull();
   });
 
   it("ensures the tenant parent row idempotently", async () => {

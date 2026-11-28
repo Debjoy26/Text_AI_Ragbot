@@ -48,9 +48,9 @@ export function createConsole(apiBase: string, token: string) {
       `/p/requests${status ? `?status=${status}` : ""}`,
     ),
   bots: () =>
-    call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/p/bots`),
+    call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }[] }>(`/p/bots`),
   clients: () =>
-    call<{ clients: { tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[] }>(`/p/clients`),
+    call<{ clients: { tenantId: string; email: string; orgName: string | null; createdAt: string; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[] }>(`/p/clients`),
   clientGrants: (tenantId: string) =>
     call<{ grants: { id: string; scope: string; expiresAt: string; revokedAt: string | null; active: boolean }[] }>(`/p/clients/${tenantId}/grants`),
   clientContent: (tenantId: string) =>
