@@ -70,6 +70,36 @@ describe("live Gemini path (LLM_PROVIDER=gemini, stubbed REST — no real spend)
     expect(res.json().citations.length).toBeGreaterThan(0);
   });
 
+  it("degrades to structured bullets (never a hallucination) when generation fails", async () => {
+    vi.stubEnv("LLM_PROVIDER", "gemini");
+    vi.stubEnv("GEMINI_API_KEY", "test-live-key");
+    const vec = [0.5, 0.5, 0.5, 0.5];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        if (String(url).includes("batchEmbedContents")) {
+          return new Response(JSON.stringify({ embeddings: [{ values: vec }] }), { status: 200 });
+        }
+        return new Response("boom", { status: 500 });
+      }),
+    );
+    const app = buildApp();
+    const { botId, publicWidgetId } = await provisioned(app);
+    await app.inject({
+      method: "POST", url: "/c/ingest", headers: { authorization: clientAuth },
+      payload: { botId, key: "shop", ingest: { source: "text", content: "Acme Store sells eco-friendly water bottles.", contentType: null } },
+    });
+    const session = await app.inject({ method: "POST", url: "/v/session", payload: { publicWidgetId, origin: "example.com", challenge: "test-turnstile-pass" } });
+    const token = session.json().sessionToken as string;
+    const res = await app.inject({
+      method: "POST", url: "/v/chat", headers: { origin: "https://example.com" },
+      payload: { sessionToken: token, message: "What do you sell?", idempotencyKey: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().reply).toContain("Here's a quick overview");
+    expect(res.json().citations.length).toBeGreaterThan(0);
+  });
+
   it("fails closed (503, no fake fallback) in gemini mode without any key", async () => {
     vi.stubEnv("LLM_PROVIDER", "gemini");
     vi.stubEnv("GEMINI_API_KEY", "");

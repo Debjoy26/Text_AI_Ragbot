@@ -869,8 +869,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
           if (attempted.some((a) => a && text.includes(a.slice(0, 60)))) {
             // Don't loop: keep answer but note repetition is tracked
           }
-        } catch {
+        } catch (err) {
           // Fallback to cleaned structured bullets if generation fails (never hallucinate).
+          // Logged (status only, never credentials) so Render logs reveal a bad key/model
+          // instead of silently serving bullet-shaped answers on a "live" bot.
+          console.error("llm.generate failed, using bullet fallback:", err instanceof Error ? err.message : err);
           // Same appealing shape as the model path: quick intro + 1-2 sentence bullets.
           const fb = dedupeSnippets(hits.map((h) => sanitizeForPrompt(h.text).replace(/^\s*[-•]\s+/, "").trim())).slice(0, 3).map((s) => `- ${firstSentences(s, 2, 280)}`).join("\n");
           if (!fb.trim()) {
@@ -887,8 +890,10 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
           }
         }
       }
-    } catch {
+    } catch (err) {
       // Provider outage or open circuit: safe no-answer, never a hallucination.
+      // Logged (status only, never credentials) so embed/LLM outages are visible in Render logs.
+      console.error("llm call failed:", err instanceof Error ? err.message : err);
       audit(ctx, "llm.unavailable", "conversation", tenantId);
       if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
         return handoffReply("repeated no-answer", "repeated");
@@ -1185,6 +1190,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 export async function start(): Promise<void> {
   const app = buildApp();
   const env = loadEnv();
+  // One boot line so Render logs prove which stack is live:
+  // fake = deterministic, zero spend; gemini = per-tenant live calls.
+  console.log(
+    `ragbot api up (llm=${process.env.LLM_PROVIDER === "gemini" ? "gemini-live" : "fake"}, backend=${app.backend.kind}, model=${env.GEMINI_MODEL})`,
+  );
   // Hydrate from PG on cold start so rebuilds don't vanish client data (Render cold start fix).
   // Covers registry + knowledge/FAQs/manifests/usage/keys/grants/configs/branding/watermark.
   if (app.backend.kind === "pg") {
