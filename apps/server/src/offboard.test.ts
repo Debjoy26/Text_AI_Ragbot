@@ -30,7 +30,7 @@ async function signup(app: ReturnType<typeof buildApp>, token: string) {
 }
 
 async function approveTenantRequest(app: ReturnType<typeof buildApp>, tenantId: string): Promise<{ botId: string; publicWidgetId: string }> {
-  let all = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: "Bearer test-provider" } });
+  const all = await app.inject({ method: "GET", url: "/p/requests", headers: { authorization: "Bearer test-provider" } });
   let match = (all.json().requests as { id: string; status: string; tenantId: string }[]).find(
     (r) => r.status === "pending" && String(r.tenantId) === tenantId,
   );
