@@ -79,10 +79,6 @@ function smallTalkReply(text: string): string {
   return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
 }
 
-function greetingReply(): string {
-  return smallTalkReply("hi");
-}
-
 function isCodeLike(text: string): boolean {
   return /\bclassList\b|\bquerySelector\b|\bdataset\b|=>|\bfunction\s*\(|\brow\.dataset|\bvisibleCountEl\b|\bnoResultsEl\b/i.test(text);
 }
