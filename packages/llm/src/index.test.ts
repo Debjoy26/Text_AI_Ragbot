@@ -119,6 +119,32 @@ describe("fake llm provider", () => {
     expect(times).toBeLessThanOrEqual(1);
   });
 
+  it("answers an honest middle when the only hit is the nav strip, not a flat dump", async () => {
+    const llm = new FakeLlmProvider();
+    const blob = "Debjoy Sarkar — Software Developer portfolio nav text here. Stack, Projects, Experience, Software, Contact.";
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: ["Rules:", "Approved knowledge:", `- ${blob}`].join("\n") },
+        { role: "user", content: "Tell me more about Projects?" },
+      ],
+    });
+    expect(out).toContain("don't have detailed information about Projects");
+    expect(out).toContain("On this site you can explore:");
+    expect(out).not.toContain("Here's a quick overview");
+  });
+
+  it("still answers directly when the single hit is specific, not a strip", async () => {
+    const llm = new FakeLlmProvider();
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: ["Rules:", "Approved knowledge:", "- Our refund policy allows returns within 30 days."].join("\n") },
+        { role: "user", content: "What is the refund policy?" },
+      ],
+    });
+    expect(out).toContain("30 days");
+    expect(out).not.toContain("don't have detailed information");
+  });
+
   it("does not repeat the blob as trailing detail on short overviews", async () => {
     const llm = new FakeLlmProvider();
     const out = await llm.generate({

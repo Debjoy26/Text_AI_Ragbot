@@ -335,6 +335,62 @@ export function extractKeyTopics(text: string, max = 5): string[] {
     .map((s) => s.term.charAt(0).toUpperCase() + s.term.slice(1));
 }
 
+/** Question scaffolding words — stripped when guessing which topic a visitor asks about. */
+const QUESTION_SCAFFOLD = new Set([
+  "tell", "more", "about", "explain", "know", "should", "could", "would", "please", "kindly",
+  "give", "detail", "details", "brief", "overview", "info", "information", "describe", "share",
+  "list", "anything", "something", "there", "does", "like",
+]);
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Guess the topic of a question: last meaningful word ("Tell me more about
+ * Stack?" → "Stack"). Returns null when nothing substantive remains.
+ * Generic — no per-vertical word lists.
+ */
+export function extractQuestionTopic(text: string): string | null {
+  const tokens = normTalk(text).split(" ").filter(Boolean);
+  const rest = tokens.filter((tok) => tok.length >= 3 && !TOPIC_STOPWORDS.has(tok) && !QUESTION_SCAFFOLD.has(tok));
+  if (!rest.length) return null;
+  const w = rest[rest.length - 1];
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
+/** True when a lone snippet is an overview-style blob rather than a specific answer. */
+function isShallowSnippet(snippet: string, topic: string, knowledgeText: string): boolean {
+  const siteTopics = extractKeyTopics(knowledgeText, 5).map((t) => t.toLowerCase());
+  if (siteTopics.length < 3) return false;
+  const slow = snippet.toLowerCase();
+  const distinct = siteTopics.filter((t) => slow.includes(t));
+  if (distinct.length < 3) return false;
+  const mentions = (slow.match(new RegExp(`\\b${escapeRegExp(topic.toLowerCase())}\\b`, "g")) || []).length;
+  // Long, topic-rich, but barely about the asked topic → it's the nav strip, not an answer.
+  // (Short specific answers like a 50-char policy stay direct.)
+  return snippet.length > 100 && mentions <= 1;
+}
+
+/**
+ * Honest middle ground between a real answer and a flat no-answer: name what
+ * the site does cover (data-driven topics) and offer follow-up. Never invents
+ * details about the asked topic.
+ */
+export function buildShallowReply(topic: string, knowledgeText: string, pickKey: string): string {
+  const topics = extractKeyTopics(knowledgeText, 5);
+  let out = `I don't have detailed information about ${topic} yet — most of what I know about this site is the big picture.`;
+  if (topics.length) {
+    out += `\n\nOn this site you can explore:\n${topics.map((t) => `- **${t}**`).join("\n")}`;
+  }
+  out += `\n\n${pick(pickKey, [
+    "Want to dive into one of those instead?",
+    "Just say the word if you'd like more on any of these.",
+    `Or leave your contact details and someone can follow up with more on ${topic}.`,
+  ])}`;
+  return out;
+}
+
 /**
  * Keep answers short and readable: first 1-2 sentences only, capped.
  * Generic — works for any site type, no per-vertical hardcoding.
@@ -472,6 +528,12 @@ export class FakeLlmProvider implements LlmProvider {
         // formatting only; site-type adaptation happens in the model prompt.
         // The fake mimics the same shape so local previews look like production.
         if (snippets.length === 1) {
+          // Lone nav-strip blob, not a real answer: be honest about it instead
+          // of pasting the strip (or flatly giving up when the topic is known).
+          const topic = extractQuestionTopic(last.content);
+          if (topic && isShallowSnippet(snippets[0], topic, rawKnowledge)) {
+            return buildShallowReply(topic, rawKnowledge, last.content);
+          }
           const closer = pick(snippets[0], [
             "Want me to go deeper on this?",
             "Want more detail on this? Just ask!",

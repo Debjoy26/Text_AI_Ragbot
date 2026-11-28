@@ -2,7 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import { Pool } from "pg";
 import { assertHistoryEndsWithUser, ChatRequest } from "@ragbot/shared";
-import { FakeLlmProvider, extractKeyTopics } from "@ragbot/llm";
+import { buildShallowReply, extractQuestionTopic, FakeLlmProvider, extractKeyTopics } from "@ragbot/llm";
 import { MemoryEmailSink, type EmailSender } from "@ragbot/email";
 import { loadEnv } from "./env.js";
 import { audit, auditEvents, requireTenant, type RequestContext } from "./tenant.js";
@@ -774,9 +774,33 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
           return handoffReply("repeated no-answer", "repeated");
         }
-        text = NO_ANSWER_MESSAGE;
-        citations = [];
-        conversations.markUnresolved(parsed.data.sessionToken, message);
+        // The topic word is in the site's own knowledge but nothing retrievable
+        // matched: answer honestly with what the site does cover instead of a
+        // flat no-answer (or worse, an unrelated dump). Computed defensively:
+        // a failure here must never escalate into a handoff via the outer catch.
+        let shallow: string | null = null;
+        try {
+          const docs = app.knowledge.activeDocs(tenantId, claims.botId);
+          const knowledgeText = docs.flatMap((d) => d.chunks.slice(0, 3).map((c) => c.text)).join(" ").slice(0, 4000);
+          const topic = extractQuestionTopic(message);
+          const topicKnown = topic
+            ? new RegExp(`\\b${topic.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(knowledgeText.toLowerCase())
+            : false;
+          if (topic && topicKnown && knowledgeText.trim()) {
+            shallow = buildShallowReply(topic, knowledgeText, message);
+          }
+        } catch {
+          shallow = null;
+        }
+        if (shallow) {
+          text = shallow;
+          citations = [];
+          conversations.markUnresolved(parsed.data.sessionToken, message);
+        } else {
+          text = NO_ANSWER_MESSAGE;
+          citations = [];
+          conversations.markUnresolved(parsed.data.sessionToken, message);
+        }
       } else {
         sessionSeverity.reset(parsed.data.sessionToken);
         conversations.markResolved(parsed.data.sessionToken);

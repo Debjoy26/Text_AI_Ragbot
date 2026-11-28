@@ -29,6 +29,31 @@ async function provisioned(app: ReturnType<typeof buildApp>) {
 const chat = (app: ReturnType<typeof buildApp>, token: string, message: string, key: string) =>
   app.inject({ method: "POST", url: "/v/chat", headers: { origin: "https://example.com" }, payload: { sessionToken: token, message, idempotencyKey: key } });
 
+describe("shallow knowledge gets an honest middle, not a dump or a flat no-answer", () => {
+  it("names what the site covers when the topic word is known but nothing retrievable matched", async () => {
+    const app = buildApp();
+    const token = await provisioned(app);
+    const ing = await app.inject({
+      method: "POST", url: "/c/ingest", headers: { authorization: `Bearer test-client:${TID}:owner` },
+      payload: {
+        botId: [...app.stores.bots.values()].find((b) => b.tenantId === TID)!.botId,
+        key: "platform",
+        ingest: {
+          source: "text",
+          content: "Our company builds dashboards, reports, alerts, integrations, pipelines, migrations, backups, analytics and Software tools for operations teams. The platform also handles onboarding, offboarding, training, documentation, reviews, approvals, calendars, tasks, tickets, inventory, shipping, billing, accounting, payroll, hiring, monitoring, logging, caching, queues, workers, cron, restores, webhooks, widgets, portals, consoles, sessions, budgets, audits and notices every day.",
+          contentType: null,
+        },
+      },
+    });
+    expect(ing.statusCode).toBe(201);
+    const res = await chat(app, token, "What is Software?", "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().reply).toContain("don't have detailed information about Software");
+    expect(res.json().reply).toContain("On this site you can explore:");
+    expect(res.json().citations).toEqual([]);
+  });
+});
+
 describe("visitor typos are forgiven via site-grounded correction", () => {
   it("grounds 'satck' to the site's own 'stack' instead of no-answering", async () => {
     const app = buildApp();
