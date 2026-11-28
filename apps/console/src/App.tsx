@@ -107,6 +107,7 @@ export default function App() {
     "key-set-byok": "BYOK key saved.",
     "key-revert": "Back to platform key.",
     "branding-status": "Branding status loaded.",
+    "botcfg-save": "Bot appearance saved.",
     "branding-allow": "Advanced branding enabled for this bot.",
     "branding-disable": "Advanced branding disabled for this bot.",
     "watermark-status": "Watermark status loaded.",
@@ -566,17 +567,60 @@ function BrandingPanel({ api, botId, run }: {
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [wmEnabled, setWmEnabled] = useState<boolean | null>(null);
+  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
+  const [cfgLoaded, setCfgLoaded] = useState(false);
   async function refresh() {
     if (!api || !botId) return;
     const r = (await run("branding-status", () => api!.getBranding(botId), undefined, { quiet: true })) as unknown as { brandingAllowed: boolean } | undefined;
     if (r) setAllowed(r.brandingAllowed);
     const w = (await run("watermark-status", () => api!.getBotWatermark(botId), undefined, { quiet: true })) as unknown as { watermarkEnabled: boolean } | undefined;
     if (w) setWmEnabled(w.watermarkEnabled);
+    const c = (await run("botcfg", () => api!.getBotConfig(botId), undefined, { quiet: true })) as unknown as { config: Record<string, string | boolean | null> } | undefined;
+    if (c?.config) {
+      const a = c.config;
+      setDraft({
+        displayName: (a.displayName as string) ?? "",
+        welcomeMessage: (a.welcomeMessage as string) ?? "",
+        brandColor: (a.brandColor as string) ?? "",
+        tone: (a.tone as string) ?? "",
+        instructions: (a.instructions as string) ?? "",
+        placement: (a.placement as string) ?? "bottom-right",
+        startersEnabled: (a.startersEnabled as boolean | null) ?? true,
+        visibility: (a.visibility as boolean | null) ?? true,
+      });
+      setCfgLoaded(true);
+    }
   }
   useEffect(() => { void refresh(); }, [api, botId]);
   if (!botId) return null;
   return (
     <>
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Appearance for this bot — set by provider</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Clients see this read-only in their portal. Leave a field empty to fall back to provider-global, then built-in defaults.</p>
+        {!cfgLoaded ? <p style={{ color: "#64748b" }}>Loading…</p> : (
+          <>
+            <label>Display name<br /><input value={draft.displayName} onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} size={40} placeholder="e.g. Acme Help" /></label><br /><br />
+            <label>Welcome message<br /><input value={draft.welcomeMessage} onChange={(e) => setDraft({ ...draft, welcomeMessage: e.target.value })} size={60} placeholder="Hi! How can I help?" /></label><br /><br />
+            <label>Brand color (hex)<br /><input value={draft.brandColor} onChange={(e) => setDraft({ ...draft, brandColor: e.target.value })} size={12} placeholder="#1d4ed8" /></label><br /><br />
+            <label>Tone<br /><select value={draft.tone} onChange={(e) => setDraft({ ...draft, tone: e.target.value })}><option value="">default</option><option value="friendly">friendly</option><option value="professional">professional</option><option value="concise">concise</option></select></label><br /><br />
+            <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
+            <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} /></label><br /><br />
+            <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} /> Show conversation starters</label><br /><br />
+            <label><input type="checkbox" checked={draft.visibility} onChange={(e) => setDraft({ ...draft, visibility: e.target.checked })} /> Widget visible</label><br /><br />
+            <button disabled={!api} onClick={() => run("botcfg-save", () => api!.setBotConfig(botId, {
+              displayName: draft.displayName || null,
+              welcomeMessage: draft.welcomeMessage || null,
+              brandColor: draft.brandColor || null,
+              tone: draft.tone || null,
+              instructions: draft.instructions || null,
+              placement: draft.placement,
+              startersEnabled: draft.startersEnabled,
+              visibility: draft.visibility,
+            })).then(() => refresh())}>Save appearance for this bot</button>
+          </>
+        )}
+      </Card>
       <Card>
         <h3 style={{ marginTop: 0 }}>Advanced branding — provider-gated</h3>
         <p style={{ color: "#64748b", fontSize: 13 }}>Client sees Appearance tab only when enabled for this bot. Basic widget works without it; enable if client wants custom display name, welcome, brand color, tone.</p>

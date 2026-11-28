@@ -46,4 +46,22 @@ describe("visitor typos are forgiven via site-grounded correction", () => {
     expect(res.statusCode).toBe(200);
     expect(res.json().reply).toContain("On this site you can explore:");
   });
+
+  it("hears stretched greetings as greetings, not knowledge dumps", async () => {
+    const app = buildApp();
+    const token = await provisioned(app);
+    const res = await chat(app, token, "heiii", "cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().reply).toMatch(/How can I help|What can I|Ask me anything|Great to see|what's on your mind/);
+    expect(res.json().citations).toEqual([]);
+  });
+
+  it("handles a typo'd brief-overview ask without leaking provenance", async () => {
+    const app = buildApp();
+    const token = await provisioned(app);
+    const res = await chat(app, token, "telll me in brief about this website", "dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().reply).toContain("On this site you can explore:");
+    expect(res.json().reply).not.toContain("auto-generated");
+  });
 });

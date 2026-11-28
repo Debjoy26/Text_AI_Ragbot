@@ -92,6 +92,42 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
     }
   });
 
+  // Provider: read/write a bot's website config directly (no client grant needed).
+  // Branding and watermark are provider-owned: the client portal shows them
+  // read-only. Writes land in the per-bot layer, overriding global defaults.
+  app.get("/p/bots/:botId/config", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const botId = (req.params as { botId: string }).botId;
+      const bot = stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      return { botId, config: getWebsiteConfig(stores, botId) };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
+  app.post("/p/bots/:botId/config", async (req, reply) => {
+    try {
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const botId = (req.params as { botId: string }).botId;
+      const bot = stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      const parsed = WebsiteConfigUpdate.safeParse((req.body as { config?: unknown }).config);
+      if (!parsed.success) return reply.status(400).send({ code: "bad_request", message: "invalid config" });
+      const existing = stores.websiteConfigs.get(botId) ?? { ...DEFAULTS };
+      const merged: WebsiteConfig = { ...existing, ...parsed.data } as WebsiteConfig;
+      stores.websiteConfigs.set(botId, merged);
+      audit(ctx as never, "config.update", `bot:${botId}`, "provider-set");
+      void app.backend.mirrorWebsiteConfig(bot.tenantId, botId, merged as unknown as Record<string, unknown>).catch(() => {});
+      return { botId, config: getWebsiteConfig(stores, botId) };
+    } catch (err) {
+      const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
+      return reply.status(status).send({ code: "error", message: "error" });
+    }
+  });
+
   app.get("/p/bots/:botId/branding", async (req, reply) => {
     try {
       await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);

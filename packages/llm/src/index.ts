@@ -125,12 +125,25 @@ function pick<T>(text: string, variants: T[]): T {
   return variants[h % variants.length];
 }
 
+/** Collapse elongated letters ("heiii"→"hei", "helloooo"→"helo") so stretched greetings still match. */
+function squeezeLetters(t: string): string {
+  return t.replace(/(.)\1{2,}/g, "$1");
+}
+
+const GREETING_WORDS = ["hi", "hey", "hello", "hola", "yo", "howdy", "namaste", "heyy", "hii"];
+
 function isGreetingLike(text: string): boolean {
   const t = normTalk(text);
   if (/^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there)[\s!.,?]*$/i.test(text.trim().toLowerCase())) return true;
   const tokens = t.split(" ").filter(Boolean);
-  if (tokens.length === 1 && anyFuzzy(tokens, ["hi", "hey", "hello", "hola", "yo", "howdy", "namaste", "heyy", "hii"])) return true;
+  if (tokens.length === 1 && anyFuzzy(tokens, GREETING_WORDS)) return true;
   if (/^good\s+(morning|afternoon|evening|day)$/.test(t)) return true;
+  // Stretched typing: "heiii", "helloooo", "hiii" — squeeze then re-check greetings only.
+  const squeezed = squeezeLetters(t);
+  if (squeezed !== t) {
+    const stokens = squeezed.split(" ").filter(Boolean);
+    if (stokens.length === 1 && anyFuzzy(stokens, GREETING_WORDS)) return true;
+  }
   return false;
 }
 
@@ -206,34 +219,43 @@ function smallTalkReplyFake(text: string): string {
       "I'm doing well, thanks for asking! 😊 How can I help you with this site today?",
       "Doing well, thanks! 😊 What can I do for you on this site?",
       "Great to hear from you — I'm doing well! What would you like to know about this site?",
+      "I'm doing well, thank you! 😊 Anything about this site I can help with?",
     ]);
   }
   if (isThanksLike(ct, ctokens)) {
     return pick(text, [
       "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.",
       "Anytime! 😊 Anything else I can help with here?",
+      "You're very welcome! 😊 Happy to help anytime — what else can I do for you here?",
     ]);
   }
   if (isByeLike(ct, ctokens)) {
     return pick(text, [
       "Goodbye! 👋 Feel free to come back anytime you have a question about this site.",
       "See you soon! 👋 I'm here whenever you need anything on this site.",
+      "Goodbye for now! 👋 Come back anytime — happy to help.",
     ]);
   }
   if (isWhoAreYouLike(t)) {
-    return "Hi! I'm the assistant for this site — happy to help with anything about what's on here!";
+    return pick(text, [
+      "Hi! I'm the assistant for this site — happy to help with anything about what's on here!",
+      "Hello! I'm the assistant for this site — ask me anything about what's on here! 😊",
+    ]);
   }
   if (isAckLike(ct, ctokens)) {
     return pick(text, [
       "Glad that helped! 😊 Anything else you'd like to know about this site?",
       "Great! Let me know if you'd like to explore anything else here.",
       "Awesome — happy to help! What else can I do for you on this site?",
+      "Great to hear! 😊 Anything else I can help with on this site?",
     ]);
   }
   return pick(text, [
     "Hi there! 👋 How can I help you with this site today?",
     "Hey! 👋 What can I help you find on this site?",
     "Hello! 😊 Ask me anything about this site — happy to help.",
+    "Hi! 👋 Great to see you here — what are you looking for today?",
+    "Hey there! 😊 Questions about this site? I've got you — what's on your mind?",
   ]);
 }
 
@@ -337,15 +359,24 @@ function buildOverviewReply(cleaned: string): string {
   const rest = cleaned.slice(first.length).trim();
   const detail = rest.length > 40 ? firstSentences(rest, 2, 300) : "";
   if (detail) out += `\n\n${detail}`;
-  out += `\n\nWant me to go deeper on any of these?`;
+  // NOTE: tests assert the "On this site you can explore:" header above stays fixed.
+  out += `\n\n${pick(cleaned, [
+    "Want me to go deeper on any of these?",
+    "Which one should we explore first?",
+    "Just say the word if you'd like more on any of these!",
+  ])}`;
   return out;
 }
+
+/** Internal provenance prefix ("Website overview (auto-generated from N knowledge sources):") — never shown to visitors. */
+const AUTO_OVERVIEW_RE = /website overview\s*\(auto-generated from \d+ knowledge sources?\)\s*:?\s*/gi;
 
 function humanizeGeneric(text: string): string {
   // Domain-agnostic: never assume portfolio/e-commerce/etc. keys.
   // Strip HTML, then if JSON-like key:"value" noise exists, keep only natural-language values.
-  // Key:"value" extraction runs first; UI-noise stripping runs last so it never breaks JSON parsing.
-  const noTags = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  // Key:"value" extraction runs on tag-stripped text first; UI-noise stripping runs last so it never breaks JSON parsing.
+  const deprovenanced = text.replace(AUTO_OVERVIEW_RE, "");
+  const noTags = deprovenanced.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   const kvCount = (noTags.match(/:\s*["']/g) || []).length;
   if (kvCount > 1) {
     const values = [...noTags.matchAll(/:\s*["']([^"']{12,500})["']/g)]
@@ -411,11 +442,21 @@ export class FakeLlmProvider implements LlmProvider {
         // formatting only; site-type adaptation happens in the model prompt.
         // The fake mimics the same shape so local previews look like production.
         if (snippets.length === 1) {
-          return `${firstSentences(snippets[0], 3, 420)}\n\nWant me to go deeper on this?`;
+          const closer = pick(snippets[0], [
+            "Want me to go deeper on this?",
+            "Want more detail on this? Just ask!",
+            "Happy to dig deeper — just ask!",
+          ]);
+          return `${firstSentences(snippets[0], 3, 420)}\n\n${closer}`;
         }
         // Multi-hit: one crisp line per source, capped so the bubble stays readable
         const bullets = snippets.slice(0, 3).map((s) => `- ${firstSentences(s, 2, 280)}`).join("\n");
-        return `Here's a quick overview:\n\n${bullets}\n\nWhich one would you like to explore?`;
+        const multiCloser = pick(bullets, [
+          "Which one would you like to explore?",
+          "Which of these should we dive into?",
+          "Let me know which one catches your eye!",
+        ]);
+        return `Here's a quick overview:\n\n${bullets}\n\n${multiCloser}`;
       }
     }
     return `FAKE-REPLY::${last.content.slice(0, 120)}`;

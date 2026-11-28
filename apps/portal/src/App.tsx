@@ -205,7 +205,7 @@ export default function App() {
     { id: "subscription", label: "Subscription" },
     { id: "unanswered", label: "Unanswered" },
     { id: "install", label: "Install" },
-    { id: "appearance", label: "Appearance (optional)" },
+    { id: "appearance", label: "Appearance (provider-managed)" },
   ];
 
   return (
@@ -426,7 +426,7 @@ function KnowledgeTab({ api, botId, run }: {
             return r.identity.name;
           })}>Preview auto-inferred identity</button>
           {identity && <p style={{ fontSize: 13 }}>Name: <strong>{identity.name}</strong> · Sources: {identity.sources}<br />Purpose: {identity.purpose.slice(0, 200)}</p>}
-          <p style={{ color: "#64748b", fontSize: 12 }}>Auto-infer = draft from your pages/profile for review — save via Appearance tab before it becomes authoritative.</p>
+          <p style={{ color: "#64748b", fontSize: 12 }}>Auto-infer = draft from your pages/profile for review — your provider applies it to the bot.</p>
         </div>
       </Card>
       <Card>
@@ -795,60 +795,42 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
 
 function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>; }) {
   const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } | null>(null);
-  const [allowed, setAllowed] = useState<boolean | null>(null);
-  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
+  const [wm, setWm] = useState<{ text: string; link: string | null } | null | undefined>(undefined);
   const [loaded, setLoaded] = useState(false);
   async function load() {
     if (!api || !botId) return;
-    const r = (await run("load-config", () => api.websiteConfig(botId), { quiet: true })) as unknown as { config: typeof cfg; brandingAllowed: boolean } | undefined;
+    const r = (await run("load-config", () => api.websiteConfig(botId), { quiet: true })) as unknown as { config: typeof cfg } | undefined;
     if (r?.config) {
       setCfg(r.config);
-      setAllowed(r.brandingAllowed ?? false);
-      setDraft({
-        displayName: r.config.displayName ?? "",
-        welcomeMessage: r.config.welcomeMessage ?? "",
-        brandColor: r.config.brandColor ?? "",
-        tone: r.config.tone ?? "",
-        instructions: r.config.instructions ?? "",
-        placement: r.config.placement ?? "bottom-right",
-        startersEnabled: r.config.startersEnabled ?? true,
-        visibility: (r.config as { visibility?: boolean | null }).visibility ?? true,
-      });
       setLoaded(true);
     }
+    try {
+      const w = await api.watermark(botId);
+      setWm(w.watermark);
+    } catch { setWm(null); }
   }
   useEffect(() => { void load(); }, [api, botId]);
   if (!api || !botId) return <Card><p>Select a bot in Dashboard first.</p></Card>;
+  const row = (label: string, value: string) => (
+    <p style={{ margin: "4px 0", fontSize: 14 }}><span style={{ color: "#64748b" }}>{label}: </span><strong>{value}</strong></p>
+  );
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Appearance (optional)</h2>
+      <h2 style={{ marginTop: 0 }}>Appearance (provider-managed)</h2>
       <Card>
-        <p style={{ color: "#64748b", fontSize: 13 }}>All fields are optional — leave blank to use our basic defaults. The widget works without any customization; these are only if you want your brand.</p>
-        {allowed === false && <p style={{ background: "#fef3c7", padding: 8, borderRadius: 8, fontSize: 13 }}>Advanced branding is not enabled for this bot. Basic widget works without it. Ask your provider (superadmin) to enable it for this bot in the Console → Branding.</p>}
-        {!loaded ? <p style={{ color: "#64748b" }}>Loading…</p> : (
+        <p style={{ color: "#64748b", fontSize: 13 }}>Branding and watermark for this bot are set by your provider — shown here exactly as visitors see it. Contact your provider to change anything.</p>
+        {!loaded ? <p style={{ color: "#64748b" }}>Loading…</p> : cfg && (
           <>
-            <label>Assistant display name<br /><input value={draft.displayName} onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} size={40} placeholder="e.g. Acme Help" disabled={allowed===false} /></label><br /><br />
-            <label>Welcome message<br /><input value={draft.welcomeMessage} onChange={(e) => setDraft({ ...draft, welcomeMessage: e.target.value })} size={60} placeholder="Hi! How can I help?" disabled={allowed===false} /></label><br /><br />
-            <label>Brand color (hex)<br /><input value={draft.brandColor} onChange={(e) => setDraft({ ...draft, brandColor: e.target.value })} size={12} placeholder="#1d4ed8" disabled={allowed===false} /></label><br /><br />
-            <label>Tone<br /><select value={draft.tone} onChange={(e) => setDraft({ ...draft, tone: e.target.value })} disabled={allowed===false}><option value="">default</option><option value="friendly">friendly</option><option value="professional">professional</option><option value="concise">concise</option></select></label><br /><br />
-            <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })} disabled={allowed===false}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
-            <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} placeholder="e.g. Be concise, use friendly tone" disabled={allowed===false} /></label><br /><br />
-            <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} disabled={allowed===false} /> Show conversation starters</label><br /><br />
-            <label><input type="checkbox" checked={draft.visibility} onChange={(e) => setDraft({ ...draft, visibility: e.target.checked })} disabled={allowed===false} /> Widget visible (opens only when visitor clicks; uncheck to hide everywhere)</label><br /><br />
-            <button disabled={allowed===false} onClick={() => run("save-config", () => api.updateWebsiteConfig(botId, {
-              displayName: draft.displayName || null,
-              welcomeMessage: draft.welcomeMessage || null,
-              brandColor: draft.brandColor || null,
-              tone: draft.tone || null,
-              instructions: draft.instructions || null,
-              placement: draft.placement,
-              startersEnabled: draft.startersEnabled,
-              visibility: draft.visibility,
-            })).then(() => load())}>Save appearance</button>{" "}
-            <span style={{ color: "#64748b", fontSize: 12 }}>{allowed===false ? "Provider must enable advanced branding for this bot first." : "Saved per bot; basic defaults apply if left empty."}</span>
+            {row("Assistant name", cfg.displayName ?? "default")}
+            {row("Welcome message", cfg.welcomeMessage ?? "default")}
+            {row("Brand color", cfg.brandColor ?? "default")}
+            {row("Tone", cfg.tone ?? "default")}
+            {row("Placement", cfg.placement ?? "bottom-right")}
+            {row("Conversation starters", cfg.startersEnabled === false ? "hidden" : "shown")}
+            {row("Widget visibility", cfg.visibility === false ? "hidden everywhere" : "visible")}
+            {row("Watermark", wm === undefined ? "…" : wm ? (wm.link ? `${wm.text} (${wm.link})` : wm.text) : "hidden for this bot")}
           </>
         )}
-        {cfg && <pre style={{ background: "#f1f5f9", padding: 8, borderRadius: 8, fontSize: 12, overflowX: "auto", marginTop: 12 }}>{JSON.stringify(cfg, null, 2)}</pre>}
       </Card>
     </div>
   );

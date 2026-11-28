@@ -93,11 +93,8 @@ export function createClient(apiBase: string, token: string) {
     call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/c/bots`),
   websiteConfig: (botId: string) =>
     call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
-  updateWebsiteConfig: (botId: string, config: Record<string, unknown>) =>
-    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } }>(`/c/config`, {
-      method: "PUT",
-      body: JSON.stringify({ botId, config }),
-    }),
+  watermark: (botId: string) =>
+    call<{ watermark: { text: string; link: string | null } | null }>(`/m/${encodeURIComponent(botId)}/watermark`),
   crawl: (botId: string, startUrl: string, maxPages?: number) =>
     call<{ pages: number; jobs: string[] }>(`/c/crawl`, {
       method: "POST",

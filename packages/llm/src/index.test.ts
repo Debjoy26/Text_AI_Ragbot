@@ -102,4 +102,22 @@ describe("fake llm provider", () => {
     });
     expect(out).toContain("On this site you can explore:");
   });
+
+  it("hears stretched greetings and never leaks auto-generated provenance", async () => {
+    const llm = new FakeLlmProvider();
+    for (const q of ["heiii", "helloooo", "hiii"]) {
+      const out = await llm.generate({ history: [{ role: "user", content: q }] });
+      expect(out).toMatch(/How can I help|What can I|Ask me anything|Great to see|what's on your mind/);
+    }
+    const sys = (k: string) => ({
+      role: "system" as const,
+      content: ["Rules:", "Approved knowledge:", `- ${k}`].join("\n"),
+    });
+    const dump = "Website overview (auto-generated from 2 knowledge sources): Debjoy Sarkar — Software Developer portfolio. Stack covers React.";
+    const out = await llm.generate({
+      history: [sys(dump), { role: "user", content: "telll me in brief about this website" }],
+    });
+    expect(out).toContain("On this site you can explore:");
+    expect(out).not.toContain("auto-generated");
+  });
 });

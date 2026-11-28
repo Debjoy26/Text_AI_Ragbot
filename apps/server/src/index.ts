@@ -87,14 +87,27 @@ function pick<T>(text: string, variants: T[]): T {
   return variants[h % variants.length];
 }
 
+/** Collapse elongated letters ("heiii"→"hei", "helloooo"→"helo") so stretched greetings still match. */
+function squeezeLetters(t: string): string {
+  return t.replace(/(.)\1{2,}/g, "$1");
+}
+
+const GREETING_WORDS = ["hi", "hey", "hello", "hola", "yo", "howdy", "namaste", "heyy", "hii"];
+
 function isGreetingMessage(text: string): boolean {
   const t = text.trim().toLowerCase();
   // strict small-talk: hi/hello/hey/greetings/good morning etc with optional punctuation
   if (/^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there|hey!*|hi!*|hello!*)[\s!.,?]*$/i.test(t)) return true;
   const nt = normTalk(t);
   const tokens = nt.split(" ").filter(Boolean);
-  if (tokens.length === 1 && anyFuzzy(tokens, ["hi", "hey", "hello", "hola", "yo", "howdy", "namaste", "heyy", "hii"])) return true;
+  if (tokens.length === 1 && anyFuzzy(tokens, GREETING_WORDS)) return true;
   if (/^good\s+(morning|afternoon|evening|day)$/.test(nt)) return true;
+  // Stretched typing: "heiii", "helloooo", "hiii" — squeeze then re-check greetings only.
+  const squeezed = squeezeLetters(nt);
+  if (squeezed !== nt) {
+    const stokens = squeezed.split(" ").filter(Boolean);
+    if (stokens.length === 1 && anyFuzzy(stokens, GREETING_WORDS)) return true;
+  }
   return false;
 }
 
@@ -172,34 +185,43 @@ function smallTalkReply(text: string): string {
       "I'm doing well, thanks for asking! 😊 How can I help you with this site today?",
       "Doing well, thanks! 😊 What can I do for you on this site?",
       "Great to hear from you — I'm doing well! What would you like to know about this site?",
+      "I'm doing well, thank you! 😊 Anything about this site I can help with?",
     ]);
   }
   if (isThanksLike(ct, ctokens)) {
     return pick(text, [
       "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.",
       "Anytime! 😊 Anything else I can help with here?",
+      "You're very welcome! 😊 Happy to help anytime — what else can I do for you here?",
     ]);
   }
   if (isByeLike(ct, ctokens)) {
     return pick(text, [
       "Goodbye! 👋 Feel free to come back anytime you have a question about this site.",
       "See you soon! 👋 I'm here whenever you need anything on this site.",
+      "Goodbye for now! 👋 Come back anytime — happy to help.",
     ]);
   }
   if (isWhoAreYouLike(t)) {
-    return "Hi! I'm the assistant for this site — happy to help with anything about what's on here!";
+    return pick(text, [
+      "Hi! I'm the assistant for this site — happy to help with anything about what's on here!",
+      "Hello! I'm the assistant for this site — ask me anything about what's on here! 😊",
+    ]);
   }
   if (isAckLike(ct, ctokens)) {
     return pick(text, [
       "Glad that helped! 😊 Anything else you'd like to know about this site?",
       "Great! Let me know if you'd like to explore anything else here.",
       "Awesome — happy to help! What else can I do for you on this site?",
+      "Great to hear! 😊 Anything else I can help with on this site?",
     ]);
   }
   return pick(text, [
     "Hi there! 👋 How can I help you with this site today?",
     "Hey! 👋 What can I help you find on this site?",
     "Hello! 😊 Ask me anything about this site — happy to help.",
+    "Hi! 👋 Great to see you here — what are you looking for today?",
+    "Hey there! 😊 Questions about this site? I've got you — what's on your mind?",
   ]);
 }
 
@@ -230,7 +252,11 @@ function stripUiNoise(text: string): string {
   return t;
 }
 
+/** Internal provenance prefix ("Website overview (auto-generated from N knowledge sources):") — never shown to visitors. */
+const AUTO_OVERVIEW_RE = /website overview\s*\(auto-generated from \d+ knowledge sources?\)\s*:?\s*/gi;
+
 function humanizeForPrompt(text: string): string {
+  text = text.replace(AUTO_OVERVIEW_RE, "");
   // Domain-agnostic generic cleaner: no slug/title/etc. hardcode — works for any site (e-commerce, docs, portfolio, etc.)
   // Key:"value" extraction runs on tag-stripped text first; UI-noise stripping runs last so it never breaks JSON parsing.
   const noTags = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
@@ -771,7 +797,12 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
           // Fallback to cleaned structured bullets if generation fails (never hallucinate).
           // Same appealing shape as the model path: quick intro + 1-2 sentence bullets.
           const fb = hits.slice(0, 3).map((h) => `- ${firstSentences(sanitizeForPrompt(h.text), 2, 280)}`).join("\n");
-          text = `Here's a quick overview:\n\n${fb}\n\nWhich one would you like to explore?`;
+          const fbCloser = pick(fb, [
+            "Which one would you like to explore?",
+            "Which of these should we dive into?",
+            "Let me know which one catches your eye!",
+          ]);
+          text = `Here's a quick overview:\n\n${fb}\n\n${fbCloser}`;
         }
       }
     } catch {
