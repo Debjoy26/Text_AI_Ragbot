@@ -113,7 +113,9 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
   ui.setState("ready");
   if (websiteConfig) ui.applyConfig({ displayName: websiteConfig.displayName, brandColor: websiteConfig.brandColor });
   ui.setWatermark(watermark);
-  if (websiteConfig?.welcomeMessage) ui.addMessage("bot", websiteConfig.welcomeMessage);
+  // Default welcome for every bot — personalized via advanced config if provider allows
+  const defaultWelcome = "Hi 👋 I'm your assistant for this site. Ask me anything about what's on this site.";
+  ui.addMessage("bot", websiteConfig?.welcomeMessage ?? defaultWelcome);
   // Conversation starters §6 — grounded in manifest FAQs, not fixed for every client; respects startersEnabled
   if (websiteConfig?.startersEnabled === false) {
     ui.addSuggestions([]);
