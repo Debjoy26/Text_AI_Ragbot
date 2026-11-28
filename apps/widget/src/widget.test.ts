@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import { evaluateAnswer } from "./gate.js";
 import { matchFaq } from "./matcher.js";
+import { createSession } from "./api.js";
+
+afterEach(() => vi.unstubAllGlobals());
 
 const FAQS = [
   { id: "f1", q: "What is your refund policy?", a: "Returns within 30 days.", contact: null as string | null },
@@ -57,6 +60,19 @@ describe("widget answer gate", () => {
       evaluateAnswer({ manifest: manifest(1), status: status(), query: "refund policy?" }).kind,
     ).toBe("fallback");
   });
+  it("surfaces the server code when session creation is refused", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ code: "challenge_required" }), { status: 403 })),
+    );
+    await expect(
+      createSession(
+        { cdnBase: "https://cdn.example.com", apiBase: "https://api.example.com", botId: "w_x" },
+        { publicWidgetId: "w_x", origin: "example.com", challenge: "test-turnstile-pass" },
+      ),
+    ).rejects.toThrow(/challenge_required/);
+  });
+
   it("refuses past expiry and when suspended (fail closed)", () => {
     expect(
       evaluateAnswer({

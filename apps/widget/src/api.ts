@@ -54,7 +54,10 @@ export async function createSession(
     headers: { "content-type": "application/json" },
     body: JSON.stringify(args),
   });
-  if (!res.ok) throw new Error(`session ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    throw new Error(body.code ?? `session ${res.status}`);
+  }
   const body = (await res.json()) as { sessionToken?: unknown };
   if (typeof body.sessionToken !== "string") throw new Error("no session token");
   return body.sessionToken;

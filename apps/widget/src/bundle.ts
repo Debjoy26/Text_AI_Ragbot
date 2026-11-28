@@ -84,8 +84,17 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
       ui.addMessage("bot", res.reply);
       ui.addSuggestions(res.suggestions);
     } catch (err) {
-      if (err instanceof Error && /service-unavailable|suspended|revoked|expired/.test(err.message)) {
+      const msg = err instanceof Error ? err.message : "";
+      if (/service-unavailable|suspended|revoked|expired/.test(msg)) {
         ui.setState("service-unavailable", "This service is currently unavailable.");
+      } else if (/challenge_required/.test(msg)) {
+        ui.addMessage("notice", "Security check failed — please reload the page and try again.");
+      } else if (/unauthorized/.test(msg)) {
+        ui.addMessage("notice", "Session expired — please reload the page and try again.");
+      } else if (/forbidden/.test(msg)) {
+        ui.addMessage("notice", "This assistant isn't enabled for this site address.");
+      } else if (/not_found/.test(msg)) {
+        ui.addMessage("notice", "This assistant is currently unavailable.");
       } else {
         ui.addMessage("notice", "Something went wrong. Please try again.");
       }

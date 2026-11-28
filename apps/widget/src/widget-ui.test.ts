@@ -116,6 +116,56 @@ describe("widget UI", () => {
     }
   });
 
+  it("explains a refused session instead of a generic error", async () => {
+    const manifest = {
+      botId: "b1",
+      version: 2,
+      publishedAt: "2026-11-26T00:00:00.000Z",
+      faqs: [],
+      signature: "sig",
+    };
+    const status = {
+      botId: "b1",
+      status: "active",
+      validUntil: new Date(Date.now() + 60_000).toISOString(),
+      manifestMinVersion: 0,
+      signature: "sig",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        if (String(url).includes("/v/session")) {
+          return new Response(JSON.stringify({ code: "challenge_required" }), { status: 403 });
+        }
+        if (String(url).includes("/manifest")) return new Response(JSON.stringify(manifest));
+        if (String(url).includes("/m/b1/status") || String(url).endsWith("/status")) return new Response(JSON.stringify(status));
+        return new Response("not found", { status: 404 });
+      }),
+    );
+    try {
+      document.body.innerHTML = "";
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const { bootWidget } = await import("./bundle.js");
+      await bootWidget(host, {
+        botId: "b1",
+        cdnBase: "https://cdn.example.com",
+        apiBase: "https://api.example.com",
+      });
+      const shadow = host.shadowRoot!;
+      const input = shadow.querySelector("input") as HTMLInputElement;
+      const form = shadow.querySelector("form") as HTMLFormElement;
+      input.value = "hey";
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(shadow.textContent).toContain("Security check failed");
+      expect(shadow.textContent).not.toContain("Something went wrong");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("announces offline/online transitions after boot", async () => {
     const manifest = {
       botId: "b1",
