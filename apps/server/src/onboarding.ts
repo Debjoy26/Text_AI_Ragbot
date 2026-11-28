@@ -118,7 +118,7 @@ export function registerOnboarding(
           primaryEmail: identity.email,
           orgName: null,
           industry: null,
-          websiteUrls: null,
+          websiteUrls: ["https://example.com"],
           country: null,
           timezone: null,
           logoUrl: null,

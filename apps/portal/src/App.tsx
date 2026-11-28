@@ -17,7 +17,7 @@ declare global {
 type Tab = "dashboard" | "service" | "knowledge" | "faqs" | "origins" | "team" | "subscription" | "unanswered" | "install";
 
 const NULLS = {
-  orgName: null, industry: null, websiteUrls: null, country: null, timezone: null,
+  orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null,
   logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null,
   billingAddress: null, taxNumber: null, contactCard: null,
 };

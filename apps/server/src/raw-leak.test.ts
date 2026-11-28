@@ -33,7 +33,7 @@ describe("P1 raw leak prevention (§20: domain-agnostic extraction)", () => {
     // Provision tenant/bot
     await app.inject({
       method: "POST", url: "/c/requests", headers: { authorization: clientAuth(TID) },
-      payload: { profile: { primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: null, country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() }, intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null },
+      payload: { profile: { primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() }, intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null },
     });
     const req = [...app.stores.requests.values()].find((r) => r.tenantId === TID)!;
     const approved = await app.inject({ method: "POST", url: `/p/requests/${req.id}/approve`, headers: { authorization: PROVIDER }, payload: {} });

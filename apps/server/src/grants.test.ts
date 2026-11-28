@@ -12,7 +12,7 @@ async function provision(app: ReturnType<typeof buildApp>, tenant: string): Prom
     url: "/c/requests",
     headers: client(tenant),
     payload: {
-      profile: { primaryEmail: `${tenant.slice(0, 8)}@example.com`, orgName: null, industry: null, websiteUrls: null, country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() },
+      profile: { primaryEmail: `${tenant.slice(0, 8)}@example.com`, orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() },
       intendedUse: "grants", expectedTraffic: null, plannedSources: null, requestedPlan: null,
     },
   });

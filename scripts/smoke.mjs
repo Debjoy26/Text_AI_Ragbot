@@ -43,7 +43,7 @@ if (health.model !== "gemini-3.5-flash-lite") {
 }
 
 const NULLS = {
-  orgName: null, industry: null, websiteUrls: null, country: null, timezone: null,
+  orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null,
   logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null,
   billingAddress: null, taxNumber: null, contactCard: null,
 };

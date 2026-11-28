@@ -5,7 +5,7 @@ import { __setGoogleVerifier } from "./auth.js";
 const KEK = "ab".repeat(32);
 const KEY = "AIzaSyTestKey1234567890abcdef";
 const NULLS = {
-  orgName: null, industry: null, websiteUrls: null, country: null, timezone: null,
+  orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null,
   logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null,
   billingAddress: null, taxNumber: null, contactCard: null,
 };

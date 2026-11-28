@@ -16,7 +16,7 @@ function setup(endAt: Date, now: Date) {
       primaryEmail: "owner@example.com",
       orgName: null,
       industry: null,
-      websiteUrls: null,
+      websiteUrls: ["https://example.com"],
       country: null,
       timezone: null,
       logoUrl: null,

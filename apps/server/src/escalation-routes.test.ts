@@ -14,7 +14,7 @@ async function provisioned(app: ReturnType<typeof buildApp>): Promise<{ botId: s
     headers: AUTH,
     payload: {
       profile: {
-        primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: null, country: null,
+        primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null,
         timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null,
         billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString(),
       },

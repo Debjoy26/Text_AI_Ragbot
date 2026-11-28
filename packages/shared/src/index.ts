@@ -109,7 +109,7 @@ export const AccountProfile = z.object({
   primaryEmail: z.string().email(),
   orgName: z.string().max(200).nullable(),
   industry: z.string().max(200).nullable(),
-  websiteUrls: z.array(z.string().url().max(500)).max(10).nullable(),
+  websiteUrls: z.array(z.string().url().max(500)).min(1).max(10),
   country: z.string().max(100).nullable(),
   timezone: z.string().max(100).nullable(),
   logoUrl: z.string().url().max(500).nullable(),

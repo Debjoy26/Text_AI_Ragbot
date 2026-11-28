@@ -99,12 +99,11 @@ describe("shared contracts", () => {
 });
 
 describe("P1 onboarding contracts", () => {
-  it("accepts a fully-null profile (only email + terms required)", () => {
-    const parsed = AccountProfile.safeParse({
+  it("requires websiteUrls (url mandatory, others nullable)", () => {
+    const base = {
       primaryEmail: "owner@example.com",
       orgName: null,
       industry: null,
-      websiteUrls: null,
       country: null,
       timezone: null,
       logoUrl: null,
@@ -117,8 +116,12 @@ describe("P1 onboarding contracts", () => {
       contactCard: null,
       termsVersion: "v1",
       termsAcceptedAt: "2026-11-26T00:00:00.000Z",
-    });
-    expect(parsed.success).toBe(true);
+    } as const;
+    expect(AccountProfile.safeParse({ ...base, websiteUrls: null as unknown as string[] }).success).toBe(false);
+    expect(AccountProfile.safeParse({ ...base, websiteUrls: [] }).success).toBe(false);
+    expect(AccountProfile.safeParse({ ...base, websiteUrls: ["https://example.com"] }).success).toBe(true);
+    // others remain nullable
+    expect(AccountProfile.safeParse({ ...base, websiteUrls: ["https://example.com"], orgName: null, industry: null }).success).toBe(true);
   });
 
   it("requires a reason on every subscription change", () => {
