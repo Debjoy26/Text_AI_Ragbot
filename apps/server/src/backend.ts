@@ -2,6 +2,8 @@ import { Pool } from "pg";
 import {
   AccountRepo,
   BotRepo,
+  FaqRepo,
+  KnowledgeRepo,
   MessageRepo,
   OutboxRepo,
   SubscriptionRepo,
@@ -170,8 +172,201 @@ export class Backend {
           });
         }
       } catch {}
+
+      // Provider-access grants
+      try {
+        const grantRes = await this.pg.pool.query(`SELECT id, tenant_id, scope, expires_at, revoked_at, reason, created_at FROM grants`);
+        for (const row of (grantRes.rows as Record<string, unknown>[])) {
+          this.stores.grants.set(String((row as Record<string, unknown>).id), {
+            id: String((row as Record<string, unknown>).id),
+            tenantId: String((row as Record<string, unknown>).tenant_id),
+            scope: String((row as Record<string, unknown>).scope) as never,
+            expiresAt: new Date((row as Record<string, unknown>).expires_at as string).toISOString(),
+            revokedAt: (row as Record<string, unknown>).revoked_at ? new Date((row as Record<string, unknown>).revoked_at as string).toISOString() : null,
+            reason: (row as Record<string, unknown>).reason ? String((row as Record<string, unknown>).reason) : null,
+            createdAt: new Date((row as Record<string, unknown>).created_at as string).toISOString(),
+          });
+        }
+      } catch {}
+
+      // Tenant Gemini keys (ciphertext preserved so BYOK/managed keep working after restart)
+      try {
+        const keyRes = await this.pg.pool.query(`SELECT tenant_id, mode, key_ciphertext, key_iv, key_tag, key_fingerprint, updated_at FROM tenant_api_keys`);
+        for (const row of (keyRes.rows as Record<string, unknown>[])) {
+          this.stores.tenantKeys.set(String((row as Record<string, unknown>).tenant_id), {
+            mode: String((row as Record<string, unknown>).mode) as never,
+            iv: (row as Record<string, unknown>).key_iv ? String((row as Record<string, unknown>).key_iv) : null,
+            ciphertext: (row as Record<string, unknown>).key_ciphertext ? String((row as Record<string, unknown>).key_ciphertext) : null,
+            tag: (row as Record<string, unknown>).key_tag ? String((row as Record<string, unknown>).key_tag) : null,
+            fingerprint: (row as Record<string, unknown>).key_fingerprint ? String((row as Record<string, unknown>).key_fingerprint) : null,
+            updatedAt: new Date((row as Record<string, unknown>).updated_at as string).toISOString(),
+          });
+        }
+      } catch {}
+
+      // Monthly usage counters into the memory ledger
+      try {
+        const useRes = await this.pg.pool.query(`SELECT tenant_id, bot_id, month, messages, tokens_in, tokens_out FROM usage_monthly`);
+        for (const row of (useRes.rows as Record<string, unknown>[])) {
+          this.ledger.used.set(`${String((row as Record<string, unknown>).tenant_id)}:${String((row as Record<string, unknown>).month)}`, {
+            messages: Number((row as Record<string, unknown>).messages),
+            tokensIn: Number((row as Record<string, unknown>).tokens_in),
+            tokensOut: Number((row as Record<string, unknown>).tokens_out),
+          });
+        }
+      } catch {}
+
+      // Website configs / branding gates / watermark (009 tables may not exist on old DBs — non-fatal)
+      try {
+        const cfgRes = await this.pg.pool.query(`SELECT bot_id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility FROM website_configs`);
+        for (const row of (cfgRes.rows as Record<string, unknown>[])) {
+          this.stores.websiteConfigs.set(String((row as Record<string, unknown>).bot_id), {
+            displayName: (row as Record<string, unknown>).display_name ? String((row as Record<string, unknown>).display_name) : null,
+            welcomeMessage: (row as Record<string, unknown>).welcome_message ? String((row as Record<string, unknown>).welcome_message) : null,
+            brandColor: (row as Record<string, unknown>).brand_color ? String((row as Record<string, unknown>).brand_color) : null,
+            tone: (row as Record<string, unknown>).tone ? (String((row as Record<string, unknown>).tone) as never) : null,
+            instructions: (row as Record<string, unknown>).instructions ? String((row as Record<string, unknown>).instructions) : null,
+            placement: (row as Record<string, unknown>).placement ? (String((row as Record<string, unknown>).placement) as never) : null,
+            startersEnabled: (row as Record<string, unknown>).starters_enabled == null ? null : Boolean((row as Record<string, unknown>).starters_enabled),
+            visibility: (row as Record<string, unknown>).visibility == null ? null : Boolean((row as Record<string, unknown>).visibility),
+          });
+        }
+      } catch {}
+      try {
+        const brandRes = await this.pg.pool.query(`SELECT bot_id, enabled FROM branding_allowed`);
+        for (const row of (brandRes.rows as Record<string, unknown>[])) {
+          if ((row as Record<string, unknown>).enabled !== false) {
+            this.stores.brandingAllowed.add(String((row as Record<string, unknown>).bot_id));
+          }
+        }
+      } catch {}
+      try {
+        const wmRes = await this.pg.pool.query(`SELECT text, link FROM watermark_global WHERE id = 1`);
+        const w = (wmRes.rows as Record<string, unknown>[])[0];
+        if (w) this.stores.watermark = { text: String(w.text), link: w.link ? String(w.link) : null };
+      } catch {}
+      try {
+        const wdRes = await this.pg.pool.query(`SELECT bot_id, enabled FROM watermark_override`);
+        for (const row of (wdRes.rows as Record<string, unknown>[])) {
+          if ((row as Record<string, unknown>).enabled === false) {
+            this.stores.watermarkDisabled.add(String((row as Record<string, unknown>).bot_id));
+          }
+        }
+      } catch {
+        try {
+          const legacy = await this.pg.pool.query(`SELECT bot_id FROM watermark_disabled`);
+          for (const row of (legacy.rows as Record<string, unknown>[])) {
+            this.stores.watermarkDisabled.add(String((row as Record<string, unknown>).bot_id));
+          }
+        } catch {}
+      }
     } catch (err) {
       console.error("hydrate failed (non-fatal, starting with empty memory):", err);
+    }
+  }
+
+  /** Hydrate the in-memory vector store from PG documents/chunks (best-effort, keeps serving after restart). */
+  async hydrateKnowledge(store: { docs: Map<string, unknown>; jobs: Map<string, unknown> }): Promise<void> {
+    if (!this.pg) return;
+    try {
+      const docRes = await this.pg.pool.query(
+        `SELECT id, tenant_id, bot_id, source, uri, status, version FROM documents WHERE status IN ('active','superseded','failed') ORDER BY created_at`,
+      );
+      const { KnowledgeStore } = await import("./rag.js");
+      void KnowledgeStore;
+      for (const row of (docRes.rows as Record<string, unknown>[])) {
+        const docId = String((row as Record<string, unknown>).id);
+        const chunkRes = await this.pg.pool.query(
+          `SELECT chunk_index, text, token_estimate, embedding FROM chunks WHERE document_id = $1 ORDER BY chunk_index`,
+          [docId],
+        );
+        const chunks = (chunkRes.rows as Record<string, unknown>[]).map((c, i) => {
+          let embedding: number[] = [];
+          const raw = (c as Record<string, unknown>).embedding as unknown;
+          try {
+            if (Array.isArray(raw)) embedding = raw as number[];
+            else if (typeof raw === "string") {
+              const parsed: unknown = JSON.parse(raw);
+              if (Array.isArray(parsed)) embedding = parsed as number[];
+            }
+          } catch { embedding = []; }
+          return {
+            index: Number((c as Record<string, unknown>).chunk_index ?? i),
+            text: String((c as Record<string, unknown>).text),
+            embedding,
+          };
+        });
+        (store.docs as Map<string, { docId: string; jobId: string; tenantId: string; botId: string; key: string; source: string; version: number; status: string; chunks: { index: number; text: string; embedding: number[] }[] }>).set(docId, {
+          docId,
+          jobId: `pg-${docId.slice(0, 8)}`,
+          tenantId: String((row as Record<string, unknown>).tenant_id),
+          botId: String((row as Record<string, unknown>).bot_id),
+          key: (row as Record<string, unknown>).uri ? String((row as Record<string, unknown>).uri) : docId,
+          source: String((row as Record<string, unknown>).source),
+          version: Number((row as Record<string, unknown>).version ?? 1),
+          status: String((row as Record<string, unknown>).status) as never,
+          chunks: chunks.map((c) => ({ index: c.index, text: c.text, embedding: c.embedding })),
+        });
+      }
+      try {
+        const jobRes = await this.pg.pool.query(`SELECT id, tenant_id, bot_id, document_id, source, status, version, chunk_count, error FROM ingest_jobs ORDER BY created_at DESC LIMIT 200`);
+        for (const row of (jobRes.rows as Record<string, unknown>[])) {
+          (store.jobs as Map<string, Record<string, unknown>>).set(String((row as Record<string, unknown>).id), {
+            jobId: String((row as Record<string, unknown>).id),
+            tenantId: String((row as Record<string, unknown>).tenant_id),
+            botId: String((row as Record<string, unknown>).bot_id),
+            docId: (row as Record<string, unknown>).document_id ? String((row as Record<string, unknown>).document_id) : null,
+            source: String((row as Record<string, unknown>).source),
+            status: String((row as Record<string, unknown>).status),
+            error: (row as Record<string, unknown>).error ? String((row as Record<string, unknown>).error) : null,
+            chunkCount: Number((row as Record<string, unknown>).chunk_count ?? 0),
+          });
+        }
+      } catch {}
+    } catch (err) {
+      console.error("hydrateKnowledge failed (non-fatal):", err);
+    }
+  }
+
+  /** Hydrate in-memory FAQs + manifests from PG (best-effort). */
+  async hydrateManifests(service: { faqs: Map<string, unknown>; manifests: Map<string, unknown> }): Promise<void> {
+    if (!this.pg) return;
+    try {
+      const faqRes = await this.pg.pool.query(
+        `SELECT id, tenant_id, bot_id, q, a, contact, status, disclosure_confirmed_at FROM faqs ORDER BY created_at`,
+      );
+      for (const row of (faqRes.rows as Record<string, unknown>[])) {
+        (service.faqs as Map<string, Record<string, unknown>>).set(String((row as Record<string, unknown>).id), {
+          id: String((row as Record<string, unknown>).id),
+          tenantId: String((row as Record<string, unknown>).tenant_id),
+          botId: String((row as Record<string, unknown>).bot_id),
+          q: String((row as Record<string, unknown>).q),
+          a: String((row as Record<string, unknown>).a),
+          contact: (row as Record<string, unknown>).contact ? String((row as Record<string, unknown>).contact) : null,
+          status: String((row as Record<string, unknown>).status),
+          disclosureConfirmedAt: (row as Record<string, unknown>).disclosure_confirmed_at
+            ? new Date((row as Record<string, unknown>).disclosure_confirmed_at as string).toISOString()
+            : null,
+        });
+      }
+      const manRes = await this.pg.pool.query(`SELECT bot_id, tenant_id, version, faqs, signature, published_at FROM manifests ORDER BY version`);
+      for (const row of (manRes.rows as Record<string, unknown>[])) {
+        const botId = String((row as Record<string, unknown>).bot_id);
+        const version = Number((row as Record<string, unknown>).version);
+        let faqs: unknown = (row as Record<string, unknown>).faqs;
+        if (typeof faqs === "string") {
+          try { faqs = JSON.parse(faqs); } catch { faqs = []; }
+        }
+        (service.manifests as Map<string, Record<string, unknown>>).set(`${botId}:v${version}`, {
+          botId,
+          version,
+          publishedAt: new Date((row as Record<string, unknown>).published_at as string).toISOString(),
+          faqs: (faqs ?? []) as unknown,
+          signature: String((row as Record<string, unknown>).signature),
+        });
+      }
+    } catch (err) {
+      console.error("hydrateManifests failed (non-fatal):", err);
     }
   }
 
@@ -283,6 +478,159 @@ export class Backend {
       if (row === null) await TenantKeyRepo.revertToPlatform(db, tenantId);
       else await TenantKeyRepo.upsert(db, tenantId, row);
     });
+  }
+
+  /** Persist ingested knowledge when on PG (memory KnowledgeStore stays the read model). */
+  async mirrorKnowledge(args: {
+    tenantId: string;
+    botId: string;
+    key: string;
+    source: string;
+    chunks: { text: string; embedding: number[] }[];
+  }): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, args.tenantId, async (db) => {
+        await KnowledgeRepo.ingest(db, {
+          tenantId: args.tenantId,
+          botId: args.botId,
+          key: args.key,
+          source: args.source,
+          chunks: args.chunks,
+        });
+      });
+    } catch (err) {
+      console.error("mirrorKnowledge failed (non-fatal):", err);
+    }
+  }
+
+  /** Persist FAQ author/approve when on PG (memory ManifestService stays the read model). */
+  async mirrorFaqAuthor(tenantId: string, botId: string, faqId: string, q: string, a: string, contact: string | null): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await db.query(
+          "INSERT INTO faqs (id, tenant_id, bot_id, q, a, contact, status) VALUES ($1, $2, $3, $4, $5, $6, 'draft') ON CONFLICT (id) DO NOTHING",
+          [faqId, tenantId, botId, q, a, contact],
+        );
+      });
+    } catch (err) {
+      console.error("mirrorFaqAuthor failed (non-fatal):", err);
+    }
+  }
+
+  async mirrorFaqApprove(tenantId: string, faqId: string): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await FaqRepo.approve(db, faqId);
+      });
+    } catch (err) {
+      console.error("mirrorFaqApprove failed (non-fatal):", err);
+    }
+  }
+
+  /** Persist manifest publish when on PG (memory manifests stay the read model). */
+  async mirrorManifestPublish(
+    tenantId: string,
+    botId: string,
+    faqs: { id: string; q: string; a: string; contact: string | null }[],
+    signature: string,
+  ): Promise<number | null> {
+    if (!this.pg) return null;
+    try {
+      return await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        return await FaqRepo.publish(db, tenantId, botId, faqs, signature);
+      });
+    } catch (err) {
+      console.error("mirrorManifestPublish failed (non-fatal):", err);
+      return null;
+    }
+  }
+
+  /** Persist website config / branding gates / watermark when on PG (memory stays the read model). */
+  async mirrorWebsiteConfig(tenantId: string, botId: string, cfg: Record<string, unknown>): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await db.query(
+          `INSERT INTO website_configs (bot_id, tenant_id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
+           ON CONFLICT (bot_id) DO UPDATE SET display_name = $3, welcome_message = $4, brand_color = $5, tone = $6, instructions = $7, placement = $8, starters_enabled = $9, visibility = $10, updated_at = now()`,
+          [botId, tenantId, (cfg as Record<string, unknown>).displayName ?? null, (cfg as Record<string, unknown>).welcomeMessage ?? null, (cfg as Record<string, unknown>).brandColor ?? null, (cfg as Record<string, unknown>).tone ?? null, (cfg as Record<string, unknown>).instructions ?? null, (cfg as Record<string, unknown>).placement ?? null, (cfg as Record<string, unknown>).startersEnabled ?? null, (cfg as Record<string, unknown>).visibility ?? null],
+        );
+      });
+    } catch (err) {
+      console.error("mirrorWebsiteConfig failed (non-fatal):", err);
+    }
+  }
+
+  async mirrorBranding(tenantId: string, botId: string, enabled: boolean): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await db.query(
+          `INSERT INTO branding_allowed (bot_id, tenant_id, enabled) VALUES ($1, $2, $3)
+           ON CONFLICT (bot_id) DO UPDATE SET enabled = $3, tenant_id = $2`,
+          [botId, tenantId, enabled],
+        );
+      });
+    } catch (err) {
+      console.error("mirrorBranding failed (non-fatal):", err);
+    }
+  }
+
+  async mirrorWatermarkGlobal(text: string, link: string | null): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await this.pg.pool.query(
+        "INSERT INTO watermark_global (id, text, link, updated_at) VALUES (1, $1, $2, now()) ON CONFLICT (id) DO UPDATE SET text = $1, link = $2, updated_at = now()",
+        [text, link],
+      );
+    } catch (err) {
+      console.error("mirrorWatermarkGlobal failed (non-fatal):", err);
+    }
+  }
+
+  async mirrorWatermarkToggle(tenantId: string, botId: string, enabled: boolean): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await db.query(
+          `INSERT INTO watermark_override (bot_id, tenant_id, enabled) VALUES ($1, $2, $3)
+           ON CONFLICT (bot_id) DO UPDATE SET enabled = $3, tenant_id = $2`,
+          [botId, tenantId, enabled],
+        );
+      });
+    } catch (err) {
+      console.error("mirrorWatermarkToggle failed (non-fatal):", err);
+    }
+  }
+
+  /** Persist provider-access grants when on PG (memory stays the read model). */
+  async mirrorGrantCreate(entry: { id: string; tenantId: string; scope: string; expiresAt: string; reason: string | null; createdAt: string }): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, entry.tenantId, async (db) => {
+        await db.query(
+          "INSERT INTO grants (id, tenant_id, scope, expires_at, reason, created_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING",
+          [entry.id, entry.tenantId, entry.scope, entry.expiresAt, entry.reason, entry.createdAt],
+        );
+      });
+    } catch (err) {
+      console.error("mirrorGrantCreate failed (non-fatal):", err);
+    }
+  }
+
+  async mirrorGrantRevoke(tenantId: string, grantId: string, revokedAt: string): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await db.query("UPDATE grants SET revoked_at = $2 WHERE id = $1", [grantId, revokedAt]);
+      });
+    } catch (err) {
+      console.error("mirrorGrantRevoke failed (non-fatal):", err);
+    }
   }
 
   /** Persist a newly provisioned bot + subscription when on PG (memory provision happens in stores). */

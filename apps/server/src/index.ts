@@ -798,9 +798,12 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
 export async function start(): Promise<void> {
   const app = buildApp();
   const env = loadEnv();
-  // Hydrate from PG on cold start so rebuilds don't vanish client data (Render cold start fix)
+  // Hydrate from PG on cold start so rebuilds don't vanish client data (Render cold start fix).
+  // Covers registry + knowledge/FAQs/manifests/usage/keys/grants/configs/branding/watermark.
   if (app.backend.kind === "pg") {
     await app.backend.hydrate().catch((err) => console.error("hydrate failed", err));
+    await app.backend.hydrateKnowledge(app.knowledge).catch((err) => console.error("hydrateKnowledge failed", err));
+    await app.backend.hydrateManifests(app.manifests).catch((err) => console.error("hydrateManifests failed", err));
   }
   const stopJobs = startJobs({ stores: app.stores, backend: app.backend, mailer: app.mailer, manifests: app.manifests });
   const shutdown = async () => {

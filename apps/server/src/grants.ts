@@ -84,6 +84,7 @@ export function registerGrants(app: FastifyInstance): void {
       };
       app.stores.grants.set(entry.id, entry);
       audit(ctx, "grant.create", `tenant:${entry.tenantId}`, `${entry.scope} ${parsed.data.daysValid}d`);
+      void app.backend.mirrorGrantCreate({ id: entry.id, tenantId: entry.tenantId, scope: entry.scope, expiresAt: entry.expiresAt, reason: entry.reason, createdAt: entry.createdAt }).catch(() => {});
       return { grant: { ...entry, active: true } };
     } catch (err) {
       return fail(reply, err);
@@ -118,6 +119,7 @@ export function registerGrants(app: FastifyInstance): void {
       }
       g.revokedAt = new Date().toISOString();
       audit(ctx, "grant.revoke", `tenant:${g.tenantId}`, g.scope);
+      void app.backend.mirrorGrantRevoke(g.tenantId, g.id, g.revokedAt).catch(() => {});
       return { grant: { ...g, active: false } };
     } catch (err) {
       return fail(reply, err);

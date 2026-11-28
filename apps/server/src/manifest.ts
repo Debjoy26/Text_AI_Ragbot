@@ -175,6 +175,9 @@ export function registerManifests(
       }
       const faq = service.authorFaq(tenantId, body.botId, parsed.data);
       audit(ctx, "faq.author", `faq:${faq.id}`, body.botId);
+      void app.backend
+        .mirrorFaqAuthor(tenantId, body.botId, faq.id, faq.q, faq.a, faq.contact)
+        .catch(() => {});
       return reply.status(201).send({ faq });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -196,6 +199,7 @@ export function registerManifests(
       }
       const approved = service.approveFaq(faq.id);
       audit(ctx, "faq.approve", `faq:${faq.id}`, faq.botId);
+      void app.backend.mirrorFaqApprove(tenantId, faq.id).catch(() => {});
       return { faq: approved };
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -218,6 +222,9 @@ export function registerManifests(
       }
       const manifest = service.publish(botId, tenantId);
       audit(ctx, "manifest.publish", `bot:${botId}`, `v${manifest.version}`);
+      void app.backend
+        .mirrorManifestPublish(tenantId, botId, manifest.faqs.map((f) => ({ id: f.id, q: f.q, a: f.a, contact: f.contact ?? null })), manifest.signature)
+        .catch(() => {});
       return reply.status(201).send({ manifest });
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode ?? 500;

@@ -111,7 +111,7 @@ export function registerKnowledge(
                   const pageText = cleanIngestText(pf.text, pf.contentType);
                   if (!pageText || pageText.length < 20) continue;
                   const sitemapKey = urls[i];
-                  await ingestDocument(store, embedder, {
+                  const sitemapJob = await ingestDocument(store, embedder, {
                     jobId: randomUUID(),
                     docId: randomUUID(),
                     tenantId,
@@ -121,6 +121,14 @@ export function registerKnowledge(
                     text: pageText,
                   });
                   audit(ctx, "ingest.sitemap", `url:${urls[i]}`);
+                  if (sitemapJob.status === "active" && sitemapJob.docId) {
+                    const sdoc = store.docs.get(sitemapJob.docId);
+                    if (sdoc) {
+                      void app.backend
+                        .mirrorKnowledge({ tenantId, botId: bot.botId, key: sitemapKey, source: "url", chunks: sdoc.chunks.map((c) => ({ text: c.text, embedding: c.embedding })) })
+                        .catch(() => {});
+                    }
+                  }
                 } catch {
                   // skip failed sitemap entry, continue
                 }
@@ -164,6 +172,14 @@ export function registerKnowledge(
       audit(ctx, `ingest.${job.status}`, `job:${job.jobId}`, body.key);
       if (job.status === "failed") {
         return reply.status(422).send({ code: "ingest_failed", message: job.error });
+      }
+      if (job.docId) {
+        const doc = store.docs.get(job.docId);
+        if (doc) {
+          void app.backend
+            .mirrorKnowledge({ tenantId, botId: bot.botId, key: body.key, source: parsed.data.source, chunks: doc.chunks.map((c) => ({ text: c.text, embedding: c.embedding })) })
+            .catch(() => {});
+        }
       }
       if (body.key !== "__overview__") {
         void refreshWebsiteOverview(store, embedder, tenantId, bot.botId).catch(() => {});
@@ -288,7 +304,17 @@ export function registerKnowledge(
             source: "url",
             text: pageText,
           });
-          if (job.status === "active") jobs.push(job.jobId);
+          if (job.status === "active") {
+            jobs.push(job.jobId);
+            if (job.docId) {
+              const doc = store.docs.get(job.docId);
+              if (doc) {
+                void app.backend
+                  .mirrorKnowledge({ tenantId, botId: bot.botId, key: url, source: "url", chunks: doc.chunks.map((c) => ({ text: c.text, embedding: c.embedding })) })
+                  .catch(() => {});
+              }
+            }
+          }
           audit(ctx, `ingest.${job.status}`, `job:${job.jobId}`, url);
         } catch {
           continue;

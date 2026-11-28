@@ -54,6 +54,7 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
       const merged: WebsiteConfig = { ...existing, ...parsed.data } as WebsiteConfig;
       stores.websiteConfigs.set(body.botId, merged);
       audit(ctx, "config.update", `bot:${body.botId}`);
+      void app.backend.mirrorWebsiteConfig(ctx.tenantId as string, body.botId, merged as unknown as Record<string, unknown>).catch(() => {});
       return { config: getWebsiteConfig(stores, body.botId) };
     } catch (err) {
       const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
@@ -73,6 +74,7 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
       if (body.enabled) stores.brandingAllowed.add(botId);
       else stores.brandingAllowed.delete(botId);
       audit({ tenantId: bot.tenantId, actor: "provider", role: "provider" } as never, "branding.allow", `bot:${botId}`, String(body.enabled));
+      void app.backend.mirrorBranding(bot.tenantId, botId, body.enabled).catch(() => {});
       return { botId, brandingAllowed: body.enabled };
     } catch (err) {
       const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
@@ -115,6 +117,7 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
       if (link && link.length > 500) return reply.status(400).send({ code: "bad_request", message: "link too long" });
       stores.watermark = { text: body.text.trim(), link };
       audit(ctx as never, "watermark.update", "global", body.text.trim());
+      void app.backend.mirrorWatermarkGlobal(stores.watermark.text, stores.watermark.link).catch(() => {});
       return { watermark: stores.watermark };
     } catch (err) {
       const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
@@ -133,6 +136,7 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
       if (body.enabled) stores.watermarkDisabled.delete(botId);
       else stores.watermarkDisabled.add(botId);
       audit({ tenantId: bot.tenantId, actor: "provider", role: "provider" } as never, "watermark.toggle", `bot:${botId}`, String(body.enabled));
+      void app.backend.mirrorWatermarkToggle(bot.tenantId, botId, body.enabled).catch(() => {});
       return { botId, watermarkEnabled: body.enabled };
     } catch (err) {
       const status = typeof err === "object" && err !== null && "statusCode" in err ? Number((err as { statusCode: unknown }).statusCode) || 500 : 500;
