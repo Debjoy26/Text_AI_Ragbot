@@ -103,6 +103,8 @@ describe("backend (pg write-through)", () => {
     expect(log.some((q) => q.includes("UPDATE accounts SET"))).toBe(true);
     await backend.mirrorBotContact("b", TID, "help@example.com");
     expect(log.some((q) => q.includes("UPDATE bots SET contact"))).toBe(true);
+    await backend.mirrorOrigin(TID, "b", "example.com", "client:owner");
+    expect(log.some((q) => q.includes("INSERT INTO bot_origins"))).toBe(true);
     await backend.mirrorSignup({
       tenantId: TID,
       profile: {

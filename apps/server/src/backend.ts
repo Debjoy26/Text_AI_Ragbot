@@ -5,6 +5,7 @@ import {
   FaqRepo,
   KnowledgeRepo,
   MessageRepo,
+  OriginRepo,
   OutboxRepo,
   SubscriptionRepo,
   TenantKeyRepo,
@@ -459,6 +460,19 @@ export class Backend {
     await withTenantTx(this.pg.pool, tenantId, async (db) => {
       await BotRepo.setStatus(db, botId, status);
       await SubscriptionRepo.setStatus(db, botId, status, reason);
+    });
+  }
+
+  /**
+   * Persist an allowed origin. Throws on PG failure so the route can fail
+   * fast instead of silently losing the origin on the next rebuild.
+   * No-op on memory backend.
+   */
+  async mirrorOrigin(tenantId: string, botId: string, origin: string, addedBy: string): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, tenantId, async (db) => {
+      await TenantRepo.ensure(db, tenantId);
+      await OriginRepo.add(db, botId, origin, addedBy);
     });
   }
 

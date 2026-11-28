@@ -424,6 +424,12 @@ export function registerOnboarding(
       const set = stores.origins.get(bot.botId) ?? new Set<string>();
       set.add(parsed.data);
       stores.origins.set(bot.botId, set);
+      try {
+        await app.backend.mirrorOrigin(ctx.tenantId as string, bot.botId, parsed.data, `client:${ctx.clientRole}`);
+      } catch (err) {
+        console.error("mirrorOrigin failed:", err);
+        return reply.status(500).send({ code: "persist_failed", message: "origin saved in memory but not in the database — retry, and check the database before relying on it" });
+      }
       audit(ctx, "origin.add", `bot:${bot.botId}`, parsed.data);
       return { origins: [...set] };
     } catch (err) {
