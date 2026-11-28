@@ -118,9 +118,9 @@ export class Backend {
         const limits = typeof limitsRaw === "string" ? JSON.parse(limitsRaw as string) : (limitsRaw as Record<string, unknown>);
         this.stores.subscriptions.set(botId, {
           botId,
-          tenantId: String((row as Record<string, unknown>).tenant_id),
+          tenantId: String((row as Record<string, unknown>).tenant_id) as never,
           plan: String((row as Record<string, unknown>).plan),
-          status: String((row as Record<string, unknown>).status),
+          status: String((row as Record<string, unknown>).status) as never,
           startAt: new Date((row as Record<string, unknown>).start_at as string).toISOString(),
           endAt: new Date((row as Record<string, unknown>).end_at as string).toISOString(),
           limits: {
