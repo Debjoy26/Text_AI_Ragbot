@@ -83,8 +83,49 @@ function isCodeLike(text: string): boolean {
   return /\bclassList\b|\bquerySelector\b|\bdataset\b|=>|\bfunction\s*\(|\brow\.dataset|\bvisibleCountEl\b|\bnoResultsEl\b/i.test(text);
 }
 
+function humanizeForPrompt(text: string): string {
+  const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  if (!/(slug|title|what:|role:|impact:)/i.test(cleaned)) {
+    if ((cleaned.match(/["']\s*:\s*["']/g) || []).length > 2) {
+      const vals = [...cleaned.matchAll(/:\s*["']([^"']{12,400})["']/g)].map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()).filter((v) => /\s/.test(v));
+      if (vals.length >= 2) return [...new Set(vals)].slice(0, 3).join("\n\n").slice(0, 700);
+      return cleaned.replace(/[,{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 700);
+    }
+    return cleaned;
+  }
+  const parts = cleaned.split(/\bslug\s*:/i);
+  const out: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    const seg = parts[i];
+    const titleM = seg.match(/title\s*:\s*["']([^"']+)["']/i);
+    const title = titleM ? titleM[1].trim() : null;
+    if (!title) continue;
+    const capM = seg.match(/cap\s*:\s*["']([^"']+)["']/i);
+    const cap = capM ? capM[1].trim() : "";
+    const descM = seg.match(/desc\s*:\s*["']([^"']+)["']/i);
+    const desc = descM ? descM[1].trim() : "";
+    const whatM = seg.match(/\bwhat\s*:\s*["']([^"']+)["']/i);
+    const what = whatM ? whatM[1].trim() : "";
+    const roleM = seg.match(/\brole\s*:\s*["']([^"']+)["']/i);
+    const role = roleM ? roleM[1].trim().replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "";
+    const impactM = seg.match(/\bimpact\s*:\s*["']([^"']+)["']/i);
+    const impact = impactM ? impactM[1].trim() : "";
+    let block = `${title}${cap ? ` — ${cap}` : ""}`;
+    if (desc) block += `\n${desc}`;
+    if (what) block += `\nWhat: ${what}`;
+    if (role) block += `\nRole: ${role}`;
+    if (impact) block += `\nImpact: ${impact}`;
+    out.push(block);
+    if (out.length >= 3) break;
+  }
+  if (out.length) return out.join("\n\n");
+  const vals = [...cleaned.matchAll(/:\s*["']([^"']{12,400})["']/g)].map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()).filter((v) => /\s/.test(v));
+  if (vals.length) return [...new Set(vals)].slice(0, 3).join("\n\n").slice(0, 700);
+  return cleaned.replace(/[,{}]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
 function sanitizeForPrompt(text: string): string {
-  return text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  return humanizeForPrompt(text);
 }
 
 function buildGroundedSystemPrompt(

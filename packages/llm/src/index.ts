@@ -54,12 +54,56 @@ function smallTalkReplyFake(text: string): string {
   return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
 }
 
+function humanizeProjectChunk(text: string): string {
+  const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  if (!/(slug|title|what:|role:|impact:)/i.test(cleaned)) {
+    // Generic fallback: if looks like JSON key/value dump, keep only values
+    if ((cleaned.match(/["']\s*:\s*["']/g) || []).length > 2) {
+      const values = [...cleaned.matchAll(/:\s*["']([^"']{12,400})["']/g)]
+        .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
+        .filter((v) => v.length > 15 && /\s/.test(v));
+      if (values.length >= 2) {
+        const uniq = [...new Set(values)].slice(0, 3);
+        return uniq.join("\n\n").slice(0, 600);
+      }
+      return cleaned.replace(/[,{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+    }
+    return cleaned.slice(0, 600);
+  }
+  const parts = cleaned.split(/\bslug\s*:/i);
+  const formatted: string[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    const seg = parts[i];
+    const titleM = seg.match(/title\s*:\s*["']([^"']+)["']/i);
+    const title = titleM ? titleM[1].trim() : null;
+    if (!title) continue;
+    const capM = seg.match(/cap\s*:\s*["']([^"']+)["']/i);
+    const cap = capM ? capM[1].trim() : "";
+    const descM = seg.match(/desc\s*:\s*["']([^"']+)["']/i);
+    const desc = descM ? descM[1].trim() : "";
+    const whatM = seg.match(/\bwhat\s*:\s*["']([^"']+)["']/i);
+    const what = whatM ? whatM[1].trim() : "";
+    const roleM = seg.match(/\brole\s*:\s*["']([^"']+)["']/i);
+    const role = roleM ? roleM[1].trim().replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "";
+    const impactM = seg.match(/\bimpact\s*:\s*["']([^"']+)["']/i);
+    const impact = impactM ? impactM[1].trim() : "";
+    let block = `**${title}**${cap ? ` — ${cap}` : ""}`;
+    if (desc) block += `\n${desc}`;
+    if (what) block += `\nWhat it does: ${what}`;
+    if (role) block += `\nRole: ${role}`;
+    if (impact) block += `\nImpact: ${impact}`;
+    formatted.push(block);
+    if (formatted.length >= 3) break;
+  }
+  if (formatted.length) return formatted.join("\n\n").slice(0, 900);
+  // Fallback value-extraction if split failed
+  const vals = [...cleaned.matchAll(/:\s*["']([^"']{12,400})["']/g)].map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()).filter((v) => /\s/.test(v));
+  if (vals.length) return [...new Set(vals)].slice(0, 3).join("\n\n").slice(0, 600);
+  return cleaned.replace(/[,{}]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+}
+
 function cleanChunkForFake(text: string): string {
-  return text
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 600);
+  return humanizeProjectChunk(text);
 }
 
 /** Fake deterministic provider — default locally/CI so no paid call ever happens. */
