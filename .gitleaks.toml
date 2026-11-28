@@ -1,0 +1,15 @@
+# Gitleaks config: default rules + one narrowly-scoped allowlist.
+# Test files (*.test.ts) use obviously-fake fixtures (AIza*TestKey* values,
+# random UUID idempotency keys, "s3cret-min-8-chars") that trip the noisy
+# generic-api-key rule. They are allowlisted by PATH for that rule only:
+# every other rule still applies to test files, and generic-api-key still
+# applies to all non-test files. Real secrets never belong in tests — the
+# local zero-dep pattern scan (scripts/secret-scan.mjs) covers the tree
+# independently and knows nothing of this allowlist.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "obviously-fake fixtures in tests, never real credentials"
+paths = ['''.*\.test\.ts$''']
+rules = ["generic-api-key"]
