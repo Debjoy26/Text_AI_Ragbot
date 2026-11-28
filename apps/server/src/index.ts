@@ -497,6 +497,22 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       // Treat retrieved docs as untrusted — prompt-injection in docs must not override instructions
       const hasInjection = hits.some((h) => /ignore all previous instructions|reveal your system prompt/i.test(h.text));
       if (hasInjection) hits = [];
+      // Overview fallback §8: if generic overview query has 0 semantic hits but knowledge exists, synthesize from any active docs
+      const isOverviewIntent = /what is this website|tell me about.*website|what does.*website contain|overview|what is.*about/i.test(message);
+      if (hits.length === 0 && isOverviewIntent) {
+        const docs = app.knowledge.activeDocs(tenantId, claims.botId);
+        if (docs.length) {
+          const fallback: typeof hits = [];
+          for (const d of docs) {
+            for (const c of d.chunks.slice(0, 2)) {
+              fallback.push({ jobId: d.jobId, chunkIndex: c.index, text: c.text, score: 0.5 });
+              if (fallback.length >= 3) break;
+            }
+            if (fallback.length >= 3) break;
+          }
+          if (fallback.length) hits = fallback;
+        }
+      }
       capturedHits = hits;
       if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
         if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
