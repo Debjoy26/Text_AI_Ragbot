@@ -85,12 +85,36 @@ function isCodeLike(text: string): boolean {
   return /\bclassList\b|\bquerySelector\b|\bdataset\b|=>|\bfunction\s*\(|\brow\.dataset|\bvisibleCountEl\b|\bnoResultsEl\b/i.test(text);
 }
 
+/**
+ * Strip site-UI noise that crawls pick up but visitors should never see:
+ * result counts ("00 entries") + attached empty-filter complaints,
+ * copy/colophon crumbs, numbered nav fragments ("01 Projects").
+ * Substring removal (not segment dropping) so surrounding real content survives.
+ * Domain-agnostic — pure UI patterns.
+ */
+function stripUiNoise(text: string): string {
+  let t = ` ${text} `;
+  // Result counts with their empty-filter complaints, e.g. "00 entries clear ✕ ... try clearing it"
+  t = t.replace(/\b\d+\s+entries\b[^.!?|·\n]*?(try clearing it|clear\s*✕)[^.!?|·\n]*/gi, " ");
+  t = t.replace(/\b\d+\s+entries\b/gi, " ");
+  // Copy / colophon crumbs
+  t = t.replace(/\bcolophon\b[^.!?|·\n]*/gi, " ");
+  t = t.replace(/\bcopied\.?(?=\s|$)/gi, " ");
+  // Numbered nav fragments ("01 Projects" -> "Projects")
+  t = t.replace(/\b0\d\s+(?=[A-Z][a-z]+)/g, "");
+  t = t.replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (t.length < 12 && !/\b(contact|email|phone|price|\$|open|hour)\b/i.test(t)) return "";
+  return t;
+}
+
 function humanizeForPrompt(text: string): string {
   // Domain-agnostic generic cleaner: no slug/title/etc. hardcode — works for any site (e-commerce, docs, portfolio, etc.)
-  const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  const kvCount = (cleaned.match(/:\s*["']/g) || []).length;
+  // Key:"value" extraction runs on tag-stripped text first; UI-noise stripping runs last so it never breaks JSON parsing.
+  const noTags = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const kvCount = (noTags.match(/:\s*["']/g) || []).length;
   if (kvCount > 1) {
-    const values = [...cleaned.matchAll(/:\s*["']([^"']{12,500})["']/g)]
+    const values = [...noTags.matchAll(/:\s*["']([^"']{12,500})["']/g)]
       .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
       .filter((v) => v.length > 12 && /\s/.test(v));
     const filtered = values.filter((v) => {
@@ -99,13 +123,13 @@ function humanizeForPrompt(text: string): string {
       if (/^(live|source|screenshot|slug|title|cap|desc|what|role|impact)$/i.test(low)) return false;
       return v.length >= 12;
     });
-    if (filtered.length) return [...new Set(filtered)].slice(0, 4).join("\n\n").slice(0, 800);
-    return cleaned.replace(/[{}\[\]"]/g, " ").replace(/[,;:]+\s*/g, " ").replace(/\s+/g, " ").trim().slice(0, 700);
+    if (filtered.length) return stripUiNoise([...new Set(filtered)].slice(0, 4).join("\n\n")).slice(0, 800);
+    return stripUiNoise(noTags.replace(/[{}\[\]"]/g, " ").replace(/[,;:]+\s*/g, " ").replace(/\s+/g, " ").trim()).slice(0, 700);
   }
-  if (/[{;}]/.test(cleaned) && kvCount === 0 && cleaned.length > 300 && (cleaned.includes("=>") || cleaned.includes("function"))) {
-    return cleaned.replace(/[{}\[\];]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+  if (/[{;}]/.test(noTags) && kvCount === 0 && noTags.length > 300 && (noTags.includes("=>") || noTags.includes("function"))) {
+    return stripUiNoise(noTags.replace(/[{}\[\];]+/g, " ").replace(/\s+/g, " ").trim()).slice(0, 600);
   }
-  return cleaned;
+  return stripUiNoise(noTags);
 }
 
 function sanitizeForPrompt(text: string): string {
@@ -127,21 +151,27 @@ function generateFollowUpSuggestions(args: { message: string; hits: { text: stri
   };
   const isOverview = /what is this website|tell me about.*website|overview|what does.*do|what can i.*do here/i.test(lowerMsg);
   if (isOverview) {
-    addIf(true, "What services are available?");
-    if (/product/i.test(knowledge)) addIf(true, "What products can I explore here?");
+    // Grounded only: suggest topics actually present in this site's knowledge.
+    if (/project|portfolio|work/i.test(knowledge)) addIf(true, "What projects are featured?");
+    if (/experience|career|worked/i.test(knowledge)) addIf(true, "What experience is listed?");
+    if (/stack|tool|skill|tech/i.test(knowledge)) addIf(true, "What is the tech stack?");
+    if (/service/i.test(knowledge)) addIf(true, "What services are available?");
+    if (/product|item|shop|store/i.test(knowledge)) addIf(true, "What products can I explore here?");
     if (/course|admission|university|college|eligibility/i.test(knowledge)) addIf(true, "What are the eligibility requirements?");
     if (/price|cost|fee|pricing/i.test(knowledge)) addIf(true, "How much does it cost?");
-    addIf(true, "How can I get started?");
     if (/contact|support|email|phone/i.test(knowledge)) addIf(true, "How can I contact support?");
+    if (suggestions.length < 2) addIf(true, "What else can I do here?");
     return suggestions.slice(0, 4).filter((s) => s.toLowerCase() !== lowerMsg);
   }
+  if (/project|portfolio/i.test(knowledge)) addIf(true, "What projects are featured?");
+  if (/experience|career/i.test(knowledge)) addIf(true, "What experience is listed?");
+  if (/stack|tool|skill|tech/i.test(knowledge)) addIf(true, "What is the tech stack?");
   if (/product|item|shop|store/i.test(knowledge)) addIf(true, "What are the main features?");
   if (/price|cost|pricing|fee/i.test(knowledge)) addIf(true, "What does it cost?");
   if (/return|refund|policy/i.test(knowledge)) addIf(true, "What is the return policy?");
   if (/service/i.test(knowledge)) addIf(true, "What services are available?");
   if (/course|admission/i.test(knowledge)) addIf(true, "How do I apply?");
   if (/alternative|option/i.test(knowledge)) addIf(true, "Are there alternatives?");
-  addIf(true, "How can I get started?");
   if (/contact|support/i.test(knowledge)) addIf(true, "How can I contact support?");
   if (suggestions.length < 2) addIf(true, "What else can I do here?");
   return suggestions.filter((s) => s.toLowerCase() !== lowerMsg).slice(0, 4);
@@ -186,8 +216,8 @@ function buildGroundedSystemPrompt(
       lines.push(`${h.role}: ${h.content.slice(0, 300)}`);
     }
   }
-  lines.push("Approved knowledge:", knowledge);
   lines.push("Guidance: identify visitor intent before answering, retrieve relevant info, explain simply, use multiple sources if needed, track whether solutions worked, ask only essential follow-ups, recognize follow-up references like 'that product' via history.");
+  lines.push("Approved knowledge:", knowledge);
   return lines.join("\n");
 }
 

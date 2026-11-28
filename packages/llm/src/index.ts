@@ -54,13 +54,71 @@ function smallTalkReplyFake(text: string): string {
   return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
 }
 
+/**
+ * Strip site-UI noise that crawls pick up but visitors should never see:
+ * result counts ("00 entries") + attached empty-filter complaints,
+ * copy/colophon crumbs, numbered nav fragments ("01 Projects").
+ * Substring removal (not segment dropping) so surrounding real content survives.
+ * Domain-agnostic — pure UI patterns.
+ */
+function stripUiNoise(text: string): string {
+  let t = ` ${text} `;
+  // Result counts with their empty-filter complaints, e.g. "00 entries clear ✕ ... try clearing it"
+  t = t.replace(/\b\d+\s+entries\b[^.!?|·\n]*?(try clearing it|clear\s*✕)[^.!?|·\n]*/gi, " ");
+  t = t.replace(/\b\d+\s+entries\b/gi, " ");
+  // Copy / colophon crumbs
+  t = t.replace(/\bcolophon\b[^.!?|·\n]*/gi, " ");
+  t = t.replace(/\bcopied\.?(?=\s|$)/gi, " ");
+  // Numbered nav fragments ("01 Projects" -> "Projects")
+  t = t.replace(/\b0\d\s+(?=[A-Z][a-z]+)/g, "");
+  t = t.replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  if (t.length < 12 && !/\b(contact|email|phone|price|\$|open|hour)\b/i.test(t)) return "";
+  return t;
+}
+
+function isOverviewQuestion(text: string): boolean {
+  return /what is this website|tell me about.*website|overview|what does.*(site|website|organization|company).*do|what.*this.*about/i.test(text);
+}
+
+function detectTopics(knowledge: string): string[] {
+  const topics: string[] = [];
+  if (/project|portfolio/i.test(knowledge)) topics.push("Projects");
+  if (/experience|career|worked/i.test(knowledge)) topics.push("Experience");
+  if (/stack|tool|skill|tech/i.test(knowledge)) topics.push("Stack & tools");
+  if (/about|background|education|bio/i.test(knowledge)) topics.push("About");
+  if (/service/i.test(knowledge)) topics.push("Services");
+  if (/product|item|shop|store/i.test(knowledge)) topics.push("Products");
+  if (/course|admission|university|college/i.test(knowledge)) topics.push("Courses & admissions");
+  if (/price|cost|fee|pricing/i.test(knowledge)) topics.push("Pricing");
+  if (/contact|support|email|phone/i.test(knowledge)) topics.push("Contact");
+  return topics;
+}
+
+/** Structured overview: who/what the site is + the topics it covers. Generic — topics come from the knowledge itself. */
+function buildOverviewReply(cleaned: string): string {
+  let first = cleaned.split(/(?<=[.!?])\s+/).find((s) => s.trim().length > 20) ?? cleaned.slice(0, 160);
+  first = first.trim();
+  if (first.length > 240) first = `${first.slice(0, 237).replace(/\s+\S*$/, "")}…`;
+  const topics = detectTopics(cleaned);
+  let out = `Based on approved knowledge:\n\n${first.trim()}`;
+  if (topics.length) {
+    out += `\n\nOn this site you can explore:\n${topics.map((t) => `- ${t}`).join("\n")}`;
+  }
+  const detail = cleaned.slice(first.length).trim().slice(0, 400);
+  if (detail.length > 40) out += `\n\n${detail}`;
+  out += `\n\nWant more detail on any of these? Just ask!`;
+  return out;
+}
+
 function humanizeGeneric(text: string): string {
   // Domain-agnostic: never assume portfolio/e-commerce/etc. keys.
   // Strip HTML, then if JSON-like key:"value" noise exists, keep only natural-language values.
-  const cleaned = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-  const kvCount = (cleaned.match(/:\s*["']/g) || []).length;
+  // Key:"value" extraction runs first; UI-noise stripping runs last so it never breaks JSON parsing.
+  const noTags = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const kvCount = (noTags.match(/:\s*["']/g) || []).length;
   if (kvCount > 1) {
-    const values = [...cleaned.matchAll(/:\s*["']([^"']{12,500})["']/g)]
+    const values = [...noTags.matchAll(/:\s*["']([^"']{12,500})["']/g)]
       .map((m) => m[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim())
       .filter((v) => v.length > 12 && /\s/.test(v) && !/^https?:\/\//.test(v) || v.length > 30);
     // Filter out non-content placeholders (empty, live, source, screenshot, etc.)
@@ -74,16 +132,16 @@ function humanizeGeneric(text: string): string {
     if (filtered.length >= 1) {
       const uniq = [...new Set(filtered)].slice(0, 4);
       // Join as readable paragraphs, not raw JSON
-      return uniq.join("\n\n").slice(0, 800);
+      return stripUiNoise(uniq.join("\n\n")).slice(0, 800);
     }
     // Fallback: strip JSON punctuation generically
-    return cleaned.replace(/[{}\[\]"]/g, " ").replace(/[,;:]+\s*/g, " ").replace(/\s+/g, " ").trim().slice(0, 700);
+    return stripUiNoise(noTags.replace(/[{}\[\]"]/g, " ").replace(/[,;:]+\s*/g, " ").replace(/\s+/g, " ").trim()).slice(0, 700);
   }
   // Also handle JS/CSS leakage generically — already filtered via isCodeLike server-side, but keep fallback
-  if (/[{;}]/.test(cleaned) && kvCount === 0 && cleaned.length > 300 && (cleaned.includes("=>") || cleaned.includes("function"))) {
-    return cleaned.replace(/[{}\[\];]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 600);
+  if (/[{;}]/.test(noTags) && kvCount === 0 && noTags.length > 300 && (noTags.includes("=>") || noTags.includes("function"))) {
+    return stripUiNoise(noTags.replace(/[{}\[\];]+/g, " ").replace(/\s+/g, " ").trim()).slice(0, 600);
   }
-  return cleaned.slice(0, 700);
+  return stripUiNoise(noTags).slice(0, 700);
 }
 
 function cleanChunkForFake(text: string): string {
@@ -104,13 +162,21 @@ export class FakeLlmProvider implements LlmProvider {
     const system = input.history.find((h) => h.role === "system")?.content ?? "";
     const knowledgeMatch = system.match(/Approved knowledge:\s*([\s\S]*)/i);
     if (knowledgeMatch) {
-      const rawKnowledge = knowledgeMatch[1].trim();
+      // Cut off anything after the knowledge block (prompt instructions must never leak into answers).
+      const rawKnowledge = knowledgeMatch[1].split(/\nGuidance:/i)[0].trim();
       if (rawKnowledge && rawKnowledge !== "(none)") {
-        // Extract bullet lines and clean HTML/JSON noise
+        // Extract bullet lines and clean HTML/JSON/UI noise
         const snippets = rawKnowledge
           .split(/\n- /)
           .map((s) => cleanChunkForFake(s))
           .filter(Boolean);
+        if (snippets.length === 0) {
+          return `I don't have an approved answer for that yet. A human will follow up — please leave your contact details.`;
+        }
+        // Overview questions get a structured who/what + topic list, not a raw dump.
+        if (isOverviewQuestion(last.content)) {
+          return buildOverviewReply(snippets.join(" "));
+        }
         // Structured rendering — headings + bullets, not raw JSON dump
         // Keep knowledge verbatim but cleaned and sectioned for readability
         if (snippets.length === 1) {

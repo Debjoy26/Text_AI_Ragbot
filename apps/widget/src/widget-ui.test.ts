@@ -73,6 +73,49 @@ describe("widget UI", () => {
     }
   });
 
+  it("stays minimized until the visitor clicks the bubble (no auto-open)", async () => {
+    const manifest = {
+      botId: "b1",
+      version: 2,
+      publishedAt: "2026-11-26T00:00:00.000Z",
+      faqs: [],
+      signature: "sig",
+    };
+    const status = {
+      botId: "b1",
+      status: "active",
+      validUntil: new Date(Date.now() + 60_000).toISOString(),
+      manifestMinVersion: 0,
+      signature: "sig",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) =>
+        String(url).includes("watermark")
+          ? new Response(JSON.stringify({ watermark: null }))
+          : String(url).includes("/config")
+            ? new Response(JSON.stringify({ config: { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null, visibility: null } }))
+            : String(url).includes("/manifest")
+              ? new Response(JSON.stringify(manifest))
+              : new Response(JSON.stringify(status)),
+      ),
+    );
+    try {
+      document.body.innerHTML = "";
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const { bootWidget } = await import("./bundle.js");
+      await bootWidget(host, {
+        botId: "b1",
+        cdnBase: "https://cdn.example.com",
+        apiBase: "https://api.example.com",
+      });
+      expect(host.shadowRoot?.querySelector(".rb-panel")?.getAttribute("data-state")).not.toBe("expanded");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("announces offline/online transitions after boot", async () => {
     const manifest = {
       botId: "b1",

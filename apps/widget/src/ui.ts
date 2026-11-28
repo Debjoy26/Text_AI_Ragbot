@@ -27,7 +27,7 @@ const CSS = `
   height: min(520px, calc(100dvh - 120px)); background: #fff; color: #111;
   border: 1px solid #d1d5db; border-radius: 12px; display: flex; flex-direction: column;
   font: 14px/1.45 system-ui, sans-serif; z-index: 2147483000; overflow: hidden; }
-.rb-panel[data-state="minimized"] { display: none; }
+.rb-panel:not([data-state="expanded"]) { display: none; }
 .rb-head { padding: 10px 12px; background: #1d4ed8; color: #fff; font-weight: 600;
   display: flex; justify-content: space-between; align-items: center; }
 .rb-head button { all: unset; cursor: pointer; padding: 4px 8px; border-radius: 6px; }

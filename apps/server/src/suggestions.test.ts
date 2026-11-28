@@ -55,6 +55,39 @@ describe("P2 predictive follow-up suggestions (§5: grounded, interactive, sessi
     expect(Array.isArray(follow.json().suggestions)).toBe(true);
   });
 
+  it("structures portfolio overviews and suggests only topics present in that site", async () => {
+    const app = buildApp();
+    await app.inject({
+      method: "POST", url: "/c/requests", headers: { authorization: clientAuth },
+      payload: { profile: { primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() }, intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null },
+    });
+    const req = [...app.stores.requests.values()].find((r) => r.tenantId === TID)!;
+    const approved = await app.inject({ method: "POST", url: `/p/requests/${req.id}/approve`, headers: { authorization: PROVIDER }, payload: {} });
+    const { botId, publicWidgetId } = approved.json().provisioned as { botId: string; publicWidgetId: string };
+    await app.inject({ method: "POST", url: `/c/bots/${botId}/origins`, headers: { authorization: clientAuth }, payload: { origin: "example.com" } });
+
+    const llm = new FakeLlmProvider();
+    const embedder = { embed: (texts: string[]) => llm.embed({ texts }) };
+    await ingestDocument(app.knowledge, embedder, {
+      jobId: "sug-job-portfolio", docId: "sug-doc-portfolio", tenantId: TID, botId, key: "portfolio", source: "text",
+      text: "Debjoy Sarkar Software Developer AI ML Full-Stack Portfolio. Selected projects include RAGbot chatbot and SensiTour travel guide. Experience across web engineering and machine intelligence. Stack covers React Django OpenCV and LLM tooling. Contact debjoy@example.com for collaborations.",
+    });
+
+    const session = await app.inject({ method: "POST", url: "/v/session", payload: { publicWidgetId, origin: "example.com", challenge: "test-turnstile-pass" } });
+    const token = session.json().sessionToken as string;
+    const overview = await app.inject({ method: "POST", url: "/v/chat", headers: { origin: "https://example.com" }, payload: { sessionToken: token, message: "can you tell me about this website?", idempotencyKey: "55555555-5555-4555-8555-555555555555" } });
+    expect(overview.statusCode).toBe(200);
+    const reply = overview.json().reply as string;
+    expect(reply).toContain("On this site you can explore:");
+    expect(reply).not.toMatch(/\d{2}\s+entries/);
+    expect(reply).not.toContain("Guidance:");
+    const sugs = overview.json().suggestions as string[];
+    expect(sugs.length).toBeGreaterThanOrEqual(2);
+    const lower = sugs.join(" ").toLowerCase();
+    expect(lower).toContain("project");
+    expect(lower).not.toContain("service");
+  });
+
   it("does not generate suggestions after no-answer or casual follow-up", async () => {
     const app = buildApp();
     await app.inject({
