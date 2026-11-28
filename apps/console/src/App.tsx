@@ -260,20 +260,31 @@ function ClientsTab({ api, run }: {
   run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
   const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[]>([]);
+  const [q, setQ] = useState("");
   async function refresh() {
     if (!api) return;
     const r = (await run("clients", () => api!.clients(), undefined, { quiet: true })) as unknown as { clients: typeof items } | undefined;
     if (r) setItems(r.clients);
   }
   useEffect(() => { void refresh(); }, [api]);
+  const needle = q.trim().toLowerCase();
+  const shown = !needle ? items : items.filter((c) =>
+    (c.orgName ?? "").toLowerCase().includes(needle) ||
+    c.email.toLowerCase().includes(needle) ||
+    c.tenantId.toLowerCase().includes(needle) ||
+    c.bots.some((b) => b.publicWidgetId.toLowerCase().includes(needle) || b.botId.toLowerCase().includes(needle)),
+  );
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Clients {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({items.length})</span>}</h2>
+      <h2 style={{ marginTop: 0 }}>Clients {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({shown.length}/{items.length})</span>}</h2>
       <Card>
         <p style={{ color: "#64748b", fontSize: 13 }}>Every client tenant: contact, bots with status, overall state. Manage bots in the Bots tab.</p>
-        <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} size={40} placeholder="Search name, email, tenant, widget id…" aria-label="Search clients" />
+          <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
+        </div>
       </Card>
-      {items.map((c) => (
+      {shown.map((c) => (
         <Card key={c.tenantId}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <strong>{c.orgName || c.email}</strong> <Badge value={c.status} good={["active"]} />
@@ -285,7 +296,7 @@ function ClientsTab({ api, run }: {
           <ClientDetail api={api} tenantId={c.tenantId} bots={c.bots} run={run} />
         </Card>
       ))}
-      {items.length === 0 && <Card><p style={{ color: "#64748b" }}>No clients yet — approved requests create client tenants automatically.</p></Card>}
+      {shown.length === 0 && <Card><p style={{ color: "#64748b" }}>{items.length === 0 ? "No clients yet — approved requests create client tenants automatically." : `No clients match “${q.trim()}”.`}</p></Card>}
     </div>
   );
 }
@@ -436,7 +447,16 @@ function BotsTab({ api, reason, setReason, run }: {
   const [items, setItems] = useState<{ botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null }[]>([]);
   const [selected, setSelected] = useState("");
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [q, setQ] = useState("");
   const [sub, setSub] = useState<{ status: string; plan: string; endAt: string } | null>(null);
+  const needle = q.trim().toLowerCase();
+  const shown = !needle ? items : items.filter((b) =>
+    b.publicWidgetId.toLowerCase().includes(needle) ||
+    b.botId.toLowerCase().includes(needle) ||
+    b.tenantId.toLowerCase().includes(needle) ||
+    b.status.toLowerCase().includes(needle) ||
+    (b.contact ?? "").toLowerCase().includes(needle),
+  );
   async function refresh() {
     if (!api) return;
     const r = (await run("bots", () => api!.bots(), undefined, { quiet: true })) as unknown as
@@ -454,23 +474,28 @@ function BotsTab({ api, reason, setReason, run }: {
   }
   return (
     <div>
-      <h2 style={{ marginTop: 0 }}>Bots {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({items.length})</span>}</h2>
+      <h2 style={{ marginTop: 0 }}>Bots {items.length > 0 && <span style={{ color: "#64748b", fontSize: 14 }}>({shown.length}/{items.length})</span>}</h2>
       <Card>
         <ReasonBox reason={reason} setReason={setReason} />{" "}
         <button disabled={!api} onClick={() => void refresh()}>Refresh</button>
       </Card>
-      {items.length > 0 && (
+      <Card>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <input value={q} onChange={(e) => setQ(e.target.value)} size={40} placeholder="Search widget id, bot, tenant, status, contact…" aria-label="Search bots" />
+        </div>
+      </Card>
+      {shown.length > 0 && (
         <Card>
           <p style={{ color: "#64748b", fontSize: 13 }}>Bulk action on {checked.size} selected bot(s). Kill suspends serving immediately; restore revives. Reason is audit-logged.</p>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <button disabled={!api} onClick={() => setChecked(new Set(items.map((b) => b.botId)))}>Select all</button>
+            <button disabled={!api} onClick={() => setChecked(new Set(shown.map((b) => b.botId)))}>Select all</button>
             <button disabled={!api || checked.size === 0} onClick={() => setChecked(new Set())}>Clear</button>
             <button disabled={!api || !reason || checked.size === 0} onClick={() => run("kill-many", () => api!.killMany([...checked], reason)).then(() => { setChecked(new Set()); return refresh(); })} style={{ background: "#b91c1c", color: "#fff", border: 0, borderRadius: 8, padding: "8px 16px", cursor: "pointer" }}>Kill selected ({checked.size})</button>
             <button disabled={!api || !reason || checked.size === 0} onClick={() => run("restore-many", () => api!.restoreMany([...checked], reason)).then(() => { setChecked(new Set()); return refresh(); })}>Restore selected ({checked.size})</button>
           </div>
         </Card>
       )}
-      {items.map((b) => (
+      {shown.map((b) => (
         <Card key={b.botId}>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <input type="checkbox" aria-label={`Select ${b.publicWidgetId}`} checked={checked.has(b.botId)} onChange={(e) => setChecked((prev) => { const next = new Set(prev); if (e.target.checked) next.add(b.botId); else next.delete(b.botId); return next; })} />
@@ -498,7 +523,7 @@ function BotsTab({ api, reason, setReason, run }: {
       {sub && <Card><p>Plan <strong>{sub.plan}</strong> · <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p></Card>}
       {bot?.botId && <KeyPanel api={api} botId={bot.botId} run={run} />}
       {bot?.botId && <BrandingPanel api={api} botId={bot.botId} run={run} />}
-      {!bot?.botId && items.length === 0 && <Card><p style={{ color: "#64748b" }}>No bots yet — approve a request first.</p></Card>}
+      {shown.length === 0 && <Card><p style={{ color: "#64748b" }}>{items.length === 0 ? "No bots yet — approve a request first." : `No bots match “${q.trim()}”.`}</p></Card>}
     </div>
   );
 }
