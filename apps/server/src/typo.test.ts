@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { buildApp } from "./index.js";
+import { FakeLlmProvider } from "@ragbot/llm";
+import { ingestDocument } from "./rag.js";
+
+const TID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+const clientAuth = `Bearer test-client:${TID}:owner`;
+const PROVIDER = "Bearer test-provider";
+
+async function provisioned(app: ReturnType<typeof buildApp>) {
+  await app.inject({
+    method: "POST", url: "/c/requests", headers: { authorization: clientAuth },
+    payload: { profile: { primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null, billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null, termsVersion: "v1", termsAcceptedAt: new Date().toISOString() }, intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null },
+  });
+  const req = [...app.stores.requests.values()].find((r) => r.tenantId === TID)!;
+  const approved = await app.inject({ method: "POST", url: `/p/requests/${req.id}/approve`, headers: { authorization: PROVIDER }, payload: {} });
+  const { botId, publicWidgetId } = approved.json().provisioned as { botId: string; publicWidgetId: string };
+  await app.inject({ method: "POST", url: `/c/bots/${botId}/origins`, headers: { authorization: clientAuth }, payload: { origin: "example.com" } });
+  const llm = new FakeLlmProvider();
+  const embedder = { embed: (texts: string[]) => llm.embed({ texts }) };
+  await ingestDocument(app.knowledge, embedder, {
+    jobId: "typo-job-1", docId: "typo-doc-1", tenantId: TID, botId, key: "stack", source: "text",
+    text: "Our tech stack covers React, Django and OpenCV for AI work. Visit our website for details.",
+  });
+  const session = await app.inject({ method: "POST", url: "/v/session", payload: { publicWidgetId, origin: "example.com", challenge: "test-turnstile-pass" } });
+  return session.json().sessionToken as string;
+}
+
+const chat = (app: ReturnType<typeof buildApp>, token: string, message: string, key: string) =>
+  app.inject({ method: "POST", url: "/v/chat", headers: { origin: "https://example.com" }, payload: { sessionToken: token, message, idempotencyKey: key } });
+
+describe("visitor typos are forgiven via site-grounded correction", () => {
+  it("grounds 'satck' to the site's own 'stack' instead of no-answering", async () => {
+    const app = buildApp();
+    const token = await provisioned(app);
+    const res = await chat(app, token, "tell me about the satck", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().reply).toContain("React");
+    expect(res.json().citations.length).toBeGreaterThan(0);
+  });
+
+  it("treats 'what is this websit about' as an overview ask", async () => {
+    const app = buildApp();
+    const token = await provisioned(app);
+    const res = await chat(app, token, "what is this websit about", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().reply).toContain("On this site you can explore:");
+  });
+});

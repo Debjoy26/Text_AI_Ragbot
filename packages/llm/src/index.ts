@@ -261,7 +261,14 @@ function stripUiNoise(text: string): string {
 }
 
 function isOverviewQuestion(text: string): boolean {
-  return /what is this website|tell me about.*website|overview|what does.*(site|website|organization|company).*do|what.*this.*about/i.test(text);
+  if (/what is this website|tell me about.*website|overview|what does.*(site|website|organization|company).*do|what.*this.*about/i.test(text)) return true;
+  // Typo-tolerant: "tell me about this websit" still counts as an overview ask.
+  const t = normTalk(text);
+  const tokens = t.split(" ").filter(Boolean);
+  const hasSite = tokens.some((tok) => fuzzyWord(tok, "website") || fuzzyWord(tok, "site") || tok === "webpage");
+  const squash = t.replace(/\s+/g, "");
+  const hasAbout = /about|overview/.test(squash) || tokens.some((tok) => fuzzyWord(tok, "about") || fuzzyWord(tok, "overview"));
+  return hasSite && hasAbout;
 }
 
 /** Generic English + site-boilerplate stopwords for topic extraction. */

@@ -259,6 +259,63 @@ function sanitizeForPrompt(text: string): string {
 }
 
 /**
+ * Site-grounded spell correction: map a misspelled query word to the closest
+ * word from this site's own knowledge (same first letter, 1-2 edits).
+ * No hardcoded dictionary — the vocabulary comes purely from the tenant's
+ * ingested text, so "satck"→"stack" on a portfolio and "delivary"→"delivery"
+ * on a store. Only the embedding query is corrected; the logged/stored
+ * visitor message stays verbatim.
+ */
+function buildSiteVocab(docs: { chunks: { text: string }[] }[]): Set<string> {
+  const vocab = new Set<string>();
+  let scanned = 0;
+  for (const d of docs) {
+    for (const c of d.chunks) {
+      for (const w of c.text.toLowerCase().split(/[^a-z]+/)) {
+        if (w.length < 4 || w.length > 24) continue;
+        vocab.add(w);
+        if (vocab.size >= 4000) return vocab;
+      }
+      if (++scanned >= 60) return vocab;
+    }
+  }
+  return vocab;
+}
+
+function correctQueryTypos(query: string, docs: { chunks: { text: string }[] }[]): string {
+  const vocab = buildSiteVocab(docs);
+  if (vocab.size === 0) return query;
+  return query.replace(/\b[A-Za-z]{4,24}\b/g, (match) => {
+    const lower = match.toLowerCase();
+    if (vocab.has(lower)) return match;
+    let best: string | null = null;
+    // Transpositions ("satck"→"stack") cost 2 edits — allow them for longer words.
+    let bestDist = lower.length <= 4 ? 1 : 2;
+    for (const word of vocab) {
+      if (word[0] !== lower[0] || Math.abs(word.length - lower.length) > 2) continue;
+      const d = editDist(lower, word);
+      if (d <= bestDist && (best === null || d < bestDist || word < best)) {
+        best = word;
+        bestDist = d;
+        if (d === 0) break;
+      }
+    }
+    if (!best) return match;
+    return /^[A-Z]/.test(match) ? best.charAt(0).toUpperCase() + best.slice(1) : best;
+  });
+}
+
+/** Typo-tolerant overview intent: "tell me about this websit" still counts. */
+function isOverviewIntentLike(message: string): boolean {
+  if (/what is this website|tell me about.*website|what does.*website contain|overview|what is.*about/i.test(message)) return true;
+  const t = normTalk(message);
+  const tokens = t.split(" ").filter(Boolean);
+  const hasSite = tokens.some((tok) => fuzzyWord(tok, "website") || fuzzyWord(tok, "site") || tok === "webpage");
+  const hasAbout = /about|overview/.test(t.replace(/\s+/g, "")) || tokens.some((tok) => fuzzyWord(tok, "about") || fuzzyWord(tok, "overview"));
+  return hasSite && hasAbout;
+}
+
+/**
  * Short readable trim for fallbacks: first 1-2 sentences, capped.
  * Generic — no per-vertical hardcoding; keeps bubbles scannable.
  */
@@ -628,11 +685,14 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     assertHistoryEndsWithUser([{ role: "user", content: message }]);
     // Resolve follow-up references ("that product", "its price") via session memory — spec §2
     const expandedQuery = conversations.resolveFollowUp(message, parsed.data.sessionToken);
+    // Forgive visitor typos ("satck"→"stack") using this site's own vocabulary —
+    // the logged message stays verbatim, only the embedding query is corrected.
+    const correctedQuery = correctQueryTypos(expandedQuery, app.knowledge.activeDocs(tenantId, claims.botId));
     let text: string;
     let citations: string[];
     let capturedHits: { text: string }[] = [];
     try {
-      const [queryEmbedding] = await llmBreaker.run(() => llm.embed({ texts: [expandedQuery] }));
+      const [queryEmbedding] = await llmBreaker.run(() => llm.embed({ texts: [correctedQuery] }));
       let hits = searchActive(app.knowledge, {
         tenantId,
         botId: claims.botId,
@@ -645,7 +705,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       const hasInjection = hits.some((h) => /ignore all previous instructions|reveal your system prompt/i.test(h.text));
       if (hasInjection) hits = [];
       // Overview fallback §8: if generic overview query has 0 semantic hits but knowledge exists, synthesize from any active docs
-      const isOverviewIntent = /what is this website|tell me about.*website|what does.*website contain|overview|what is.*about/i.test(message);
+      const isOverviewIntent = isOverviewIntentLike(message);
       if (hits.length === 0 && isOverviewIntent) {
         const docs = app.knowledge.activeDocs(tenantId, claims.botId);
         if (docs.length) {

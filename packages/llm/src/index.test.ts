@@ -91,4 +91,15 @@ describe("fake llm provider", () => {
       expect(out).toMatch(/welcome|anytime/i);
     }
   });
+
+  it("treats a typo'd overview ask as an overview, not a dump", async () => {
+    const llm = new FakeLlmProvider();
+    const out = await llm.generate({
+      history: [
+        { role: "system", content: ["Rules:", "Approved knowledge:", "- Debjoy Sarkar — Software Developer portfolio. Stack covers React."].join("\n") },
+        { role: "user", content: "tell me about this websit" },
+      ],
+    });
+    expect(out).toContain("On this site you can explore:");
+  });
 });
