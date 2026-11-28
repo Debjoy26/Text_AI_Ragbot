@@ -105,6 +105,19 @@ describe("backend (pg write-through)", () => {
     expect(log.some((q) => q.includes("UPDATE bots SET contact"))).toBe(true);
     await backend.mirrorOrigin(TID, "b", "example.com", "client:owner");
     expect(log.some((q) => q.includes("INSERT INTO bot_origins"))).toBe(true);
+    await backend.mirrorRequestCreate({
+      id: "r1", tenantId: TID,
+      profile: {
+        primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"],
+        country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null,
+        billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null,
+        termsVersion: "v1", termsAcceptedAt: "2026-11-01T00:00:00.000Z",
+      },
+      intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null,
+    });
+    expect(log.some((q) => q.includes("INSERT INTO service_requests"))).toBe(true);
+    await backend.mirrorRequestDecide("r1", TID, "approved", null);
+    expect(log.some((q) => q.includes("UPDATE service_requests SET status"))).toBe(true);
     await backend.mirrorSignup({
       tenantId: TID,
       profile: {

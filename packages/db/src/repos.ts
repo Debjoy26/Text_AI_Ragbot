@@ -286,6 +286,23 @@ export const RequestRepo = {
       [requestId, status, reason],
     );
   },
+  /**
+   * Idempotent create with the caller's id so the PG row matches the
+   * in-memory request (approve/reject decisions target the same row).
+   * Retries are safe: replays do nothing.
+   */
+  async createWithId(
+    db: RowsDb,
+    id: string,
+    tenantId: string,
+    accountId: string,
+    req: { intendedUse: string | null; expectedTraffic: string | null; plannedSources: string[] | null; requestedPlan: string | null },
+  ): Promise<void> {
+    await db.query(
+      "INSERT INTO service_requests (id, tenant_id, account_id, intended_use, expected_traffic, planned_sources, requested_plan, status) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending') ON CONFLICT (id) DO NOTHING",
+      [id, tenantId, accountId, req.intendedUse, req.expectedTraffic, JSON.stringify(req.plannedSources), req.requestedPlan],
+    );
+  },
 };
 
 export interface ChunkRow {

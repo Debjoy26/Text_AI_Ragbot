@@ -1,12 +1,14 @@
 import { Pool } from "pg";
 import {
   AccountRepo,
+  type AccountProfileRow,
   BotRepo,
   FaqRepo,
   KnowledgeRepo,
   MessageRepo,
   OriginRepo,
   OutboxRepo,
+  RequestRepo,
   SubscriptionRepo,
   TenantKeyRepo,
   TenantRepo,
@@ -473,6 +475,42 @@ export class Backend {
     await withTenantTx(this.pg.pool, tenantId, async (db) => {
       await TenantRepo.ensure(db, tenantId);
       await OriginRepo.add(db, botId, origin, addedBy);
+    });
+  }
+
+  /**
+   * Persist a service request with the same id as the in-memory row, so
+   * approve/reject decisions target the same row after a rebuild. Throws on
+   * PG failure so the route can fail fast instead of silently losing the
+   * request. No-op on memory backend.
+   */
+  async mirrorRequestCreate(args: {
+    id: string;
+    tenantId: string;
+    profile: AccountProfileRow;
+    intendedUse: string | null;
+    expectedTraffic: string | null;
+    plannedSources: string[] | null;
+    requestedPlan: string | null;
+  }): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, args.tenantId, async (db) => {
+      await TenantRepo.ensure(db, args.tenantId);
+      const accountId = await AccountRepo.upsert(db, args.tenantId, args.profile);
+      await RequestRepo.createWithId(db, args.id, args.tenantId, accountId, {
+        intendedUse: args.intendedUse,
+        expectedTraffic: args.expectedTraffic,
+        plannedSources: args.plannedSources,
+        requestedPlan: args.requestedPlan,
+      });
+    });
+  }
+
+  /** Persist an approve/reject decision. Throws on PG failure (fail fast). No-op on memory backend. */
+  async mirrorRequestDecide(requestId: string, tenantId: string, status: "approved" | "rejected", reason: string | null): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, tenantId, async (db) => {
+      await RequestRepo.decide(db, requestId, status, reason);
     });
   }
 

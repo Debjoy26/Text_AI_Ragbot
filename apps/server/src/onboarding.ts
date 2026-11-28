@@ -66,6 +66,20 @@ export function registerOnboarding(
         decideReason: null,
       };
       stores.requests.set(id, stored);
+      try {
+        await app.backend.mirrorRequestCreate({
+          id,
+          tenantId,
+          profile: parsed.data.profile,
+          intendedUse,
+          expectedTraffic,
+          plannedSources,
+          requestedPlan,
+        });
+      } catch (err) {
+        console.error("mirrorRequestCreate failed:", err);
+        return reply.status(500).send({ code: "persist_failed", message: "request saved in memory but not in the database — retry, and check the database before relying on it" });
+      }
       audit(ctx, "request.create", `service_request:${id}`);
       return reply.status(201).send({ tenantId, requestId: id });
     } catch (err) {
@@ -221,6 +235,7 @@ export function registerOnboarding(
       const plan = "starter";
       const provisioned = provisionBot(stores, stored.tenantId as string, plan);
       audit(ctx, "request.approve", `service_request:${stored.id}`, "approved");
+      await app.backend.mirrorRequestDecide(stored.id, stored.tenantId as string, "approved", null);
       await app.backend.mirrorProvision({
         tenantId: stored.tenantId as string,
         botId: provisioned.botId,
@@ -262,6 +277,7 @@ export function registerOnboarding(
       stored.decidedAt = new Date().toISOString();
       stored.decideReason = body.reason;
       audit(ctx, "request.reject", `service_request:${stored.id}`, body.reason);
+      await app.backend.mirrorRequestDecide(stored.id, stored.tenantId as string, "rejected", body.reason);
       const account = stores.accounts.get(stored.tenantId as string);
       if (account) {
         await app.backend.sendEmail(stored.tenantId as string, {

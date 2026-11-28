@@ -107,6 +107,15 @@ describe("pg repositories (fake client)", () => {
     expect(vi.mocked(db.query).mock.calls.at(-1)?.[1]).toEqual(["r1", "approved", null]);
   });
 
+  it("creates service requests idempotently with the caller id (rebuild-safe)", async () => {
+    const log: string[] = [];
+    const db = fakeDb([], log);
+    await RequestRepo.createWithId(db, "r9", "t", "a", { intendedUse: "x", expectedTraffic: null, plannedSources: ["s"], requestedPlan: null });
+    expect(log[0]).toContain("INSERT INTO service_requests");
+    expect(log[0]).toContain("ON CONFLICT (id) DO NOTHING");
+    expect(vi.mocked(db.query).mock.calls[0]?.[1]?.[0]).toBe("r9");
+  });
+
   it("ingests atomically: doc + versioned supersede + chunks + job", async () => {
     const log: string[] = [];
     const versions = [{ id: "d2", version: 2 }];
