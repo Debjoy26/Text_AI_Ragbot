@@ -90,6 +90,18 @@ export function registerOnboarding(
       const sub = `google:${identity.sub}`;
       const existing = stores.googleLinks.get(sub);
       if (existing) {
+        // Self-heal: pre-fix signups never wrote their login link to PG;
+        // re-persist on every login so the next rebuild keeps working.
+        const knownProfile = stores.accounts.get(existing.tenantId)?.profile;
+        if (knownProfile) {
+          await app.backend.mirrorSignup({
+            tenantId: existing.tenantId,
+            profile: knownProfile,
+            googleSub: identity.sub,
+            email: identity.email.toLowerCase(),
+            role: existing.role,
+          });
+        }
         audit(
           { tenantId: existing.tenantId, actor: `client:${existing.role}`, role: "client" },
           "auth.google",
@@ -103,6 +115,16 @@ export function registerOnboarding(
       if (invited) {
         stores.invites.delete(email);
         stores.googleLinks.set(sub, { tenantId: invited.tenantId, role: invited.role });
+        const existingProfile = stores.accounts.get(invited.tenantId)?.profile;
+        if (existingProfile) {
+          await app.backend.mirrorSignup({
+            tenantId: invited.tenantId,
+            profile: existingProfile,
+            googleSub: identity.sub,
+            email,
+            role: invited.role,
+          });
+        }
         audit(
           { tenantId: invited.tenantId, actor: `client:${invited.role}`, role: "client" },
           "auth.google.invite",
@@ -134,6 +156,13 @@ export function registerOnboarding(
         },
       });
       stores.googleLinks.set(sub, { tenantId, role: "owner" });
+      await app.backend.mirrorSignup({
+        tenantId,
+        profile: stores.accounts.get(tenantId)!.profile,
+        googleSub: identity.sub,
+        email: identity.email.toLowerCase(),
+        role: "owner",
+      });
       audit({ tenantId, actor: "client:owner", role: "client" }, "auth.google.signup", `account:${tenantId}`);
       return reply.status(201).send({ tenantId, role: "owner" });
     } catch (err) {

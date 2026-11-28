@@ -10,6 +10,7 @@ import {
   TenantKeyRepo,
   TenantRepo,
   UsageRepo,
+  UserRepo,
   withTenantTx,
 } from "@ragbot/db";
 import type { EmailSender, OutgoingEmail } from "@ragbot/email";
@@ -712,6 +713,55 @@ export class Backend {
   }
 
   /** Persist a newly provisioned bot + subscription when on PG (memory provision happens in stores). */
+  /**
+   * Persist signup/login continuity: account row + google_sub link. Without
+   * this, a rebuild rehydrates bots but forgets who owns them, and the next
+   * sign-in mints a fresh empty tenant (portal empty, console full).
+   * Non-fatal on failure: memory stays usable for this instance; the error
+   * is logged so the gap is visible instead of silent.
+   */
+  async mirrorSignup(args: {
+    tenantId: string;
+    profile: {
+      primaryEmail: string;
+      orgName: string | null;
+      industry: string | null;
+      websiteUrls: string[];
+      country: string | null;
+      timezone: string | null;
+      logoUrl: string | null;
+      brandColor: string | null;
+      billingName: string | null;
+      billingEmail: string | null;
+      billingPhone: string | null;
+      billingAddress: string | null;
+      taxNumber: string | null;
+      contactCard: string | null;
+      termsVersion: string;
+      termsAcceptedAt: string;
+    };
+    googleSub: string;
+    email: string;
+    role: string;
+  }): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await withTenantTx(this.pg.pool, args.tenantId, async (db) => {
+        await TenantRepo.ensure(db, args.tenantId);
+        const accountId = await AccountRepo.upsert(db, args.tenantId, args.profile);
+        await UserRepo.upsertLink(db, {
+          tenantId: args.tenantId,
+          accountId,
+          googleSub: args.googleSub,
+          email: args.email,
+          role: args.role,
+        });
+      });
+    } catch (err) {
+      console.error("mirrorSignup failed (non-fatal):", err);
+    }
+  }
+
   async mirrorProvision(args: {
     tenantId: string;
     botId: string;

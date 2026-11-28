@@ -103,6 +103,20 @@ describe("backend (pg write-through)", () => {
     expect(log.some((q) => q.includes("UPDATE accounts SET"))).toBe(true);
     await backend.mirrorBotContact("b", TID, "help@example.com");
     expect(log.some((q) => q.includes("UPDATE bots SET contact"))).toBe(true);
+    await backend.mirrorSignup({
+      tenantId: TID,
+      profile: {
+        primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"],
+        country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null,
+        billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null,
+        termsVersion: "v1", termsAcceptedAt: "2026-11-01T00:00:00.000Z",
+      },
+      googleSub: "g1",
+      email: "owner@example.com",
+      role: "owner",
+    });
+    expect(log.some((q) => q.includes("INSERT INTO accounts"))).toBe(true);
+    expect(log.some((q) => q.includes("INSERT INTO users"))).toBe(true);
     await backend.mirrorProvision({
       tenantId: TID,
       botId: "b",

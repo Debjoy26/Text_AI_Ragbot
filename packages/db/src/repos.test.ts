@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AccountRepo,
   BotRepo,
   FaqRepo,
   KnowledgeRepo,
@@ -11,6 +12,7 @@ import {
   TenantKeyRepo,
   TenantRepo,
   UsageRepo,
+  UserRepo,
   type RowsDb,
 } from "./repos.js";
 
@@ -60,6 +62,24 @@ describe("pg repositories (fake client)", () => {
       paymentRef: null,
     });
     expect(log[0]).toContain("INSERT INTO subscriptions");
+  });
+
+  it("upserts accounts and login links idempotently (rebuild keeps logins working)", async () => {
+    const profile = {
+      primaryEmail: "owner@example.com", orgName: null, industry: null, websiteUrls: ["https://example.com"],
+      country: null, timezone: null, logoUrl: null, brandColor: null, billingName: null, billingEmail: null,
+      billingPhone: null, billingAddress: null, taxNumber: null, contactCard: null,
+      termsVersion: "v1", termsAcceptedAt: "2026-11-26T00:00:00.000Z",
+    };
+    const log: string[] = [];
+    const id = await AccountRepo.upsert(fakeDb([{ id: "a1" }], log), "t", profile);
+    expect(id).toBe("a1");
+    expect(log[0]).toContain("INSERT INTO accounts");
+    expect(log[0]).toContain("ON CONFLICT (tenant_id)");
+    const ulog: string[] = [];
+    await UserRepo.upsertLink(fakeDb([], ulog), { tenantId: "t", accountId: "a1", googleSub: "g1", email: "owner@example.com", role: "owner" });
+    expect(ulog[0]).toContain("INSERT INTO users");
+    expect(ulog[0]).toContain("ON CONFLICT (account_id, email)");
   });
 
   it("ensures the tenant parent row idempotently", async () => {

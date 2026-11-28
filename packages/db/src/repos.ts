@@ -21,7 +21,49 @@ export const TenantRepo = {
  * Accounts: PII is nulled on offboarding (UPDATE, never DELETE — ledger rows
  * stay for the 12-month audit rule; login is severed by dropping the link).
  */
+export interface AccountProfileRow {
+  primaryEmail: string;
+  orgName: string | null;
+  industry: string | null;
+  websiteUrls: string[];
+  country: string | null;
+  timezone: string | null;
+  logoUrl: string | null;
+  brandColor: string | null;
+  billingName: string | null;
+  billingEmail: string | null;
+  billingPhone: string | null;
+  billingAddress: string | null;
+  taxNumber: string | null;
+  contactCard: string | null;
+  termsVersion: string;
+  termsAcceptedAt: string;
+}
+
 export const AccountRepo = {
+  /**
+   * Idempotent account write for signup/login continuity: the login link
+   * (users.google_sub) is useless after a rebuild if the account row it
+   * hangs off was never persisted. Returns the account id for user linking.
+   */
+  async upsert(db: RowsDb, tenantId: string, p: AccountProfileRow): Promise<string> {
+    const res = await db.query(
+      `INSERT INTO accounts (tenant_id, primary_email, org_name, industry, website_urls, country, timezone, logo_url, brand_color, billing_name, billing_email, billing_phone, billing_address, tax_number, contact_card, terms_version, terms_accepted_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       ON CONFLICT (tenant_id) DO UPDATE SET primary_email = EXCLUDED.primary_email, org_name = EXCLUDED.org_name,
+         industry = EXCLUDED.industry, website_urls = EXCLUDED.website_urls, country = EXCLUDED.country, timezone = EXCLUDED.timezone,
+         logo_url = EXCLUDED.logo_url, brand_color = EXCLUDED.brand_color, billing_name = EXCLUDED.billing_name,
+         billing_email = EXCLUDED.billing_email, billing_phone = EXCLUDED.billing_phone, billing_address = EXCLUDED.billing_address,
+         tax_number = EXCLUDED.tax_number, contact_card = EXCLUDED.contact_card
+       RETURNING id`,
+      [
+        tenantId, p.primaryEmail, p.orgName, p.industry, JSON.stringify(p.websiteUrls), p.country, p.timezone,
+        p.logoUrl, p.brandColor, p.billingName, p.billingEmail, p.billingPhone, p.billingAddress, p.taxNumber,
+        p.contactCard, p.termsVersion, p.termsAcceptedAt,
+      ],
+    );
+    return String(res.rows[0].id);
+  },
   async nullifyPii(db: RowsDb, tenantId: string): Promise<void> {
     await db.query(
       `UPDATE accounts SET org_name = NULL, industry = NULL, website_urls = NULL, country = NULL,
@@ -29,6 +71,25 @@ export const AccountRepo = {
        billing_phone = NULL, billing_address = NULL, tax_number = NULL, contact_card = NULL
        WHERE tenant_id = $1`,
       [tenantId],
+    );
+  },
+};
+
+/**
+ * Login links: google_sub -> tenant. Without this row, a rebuild forgets
+ * which Gmail owns which tenant and re-login mints a fresh empty tenant
+ * while the bots (mirrored) stay visible in the provider console.
+ */
+export const UserRepo = {
+  async upsertLink(
+    db: RowsDb,
+    args: { tenantId: string; accountId: string; googleSub: string; email: string; role: string },
+  ): Promise<void> {
+    await db.query(
+      `INSERT INTO users (tenant_id, account_id, google_sub, email, role, last_sign_in_at)
+       VALUES ($1,$2,$3,$4,$5,now())
+       ON CONFLICT (account_id, email) DO UPDATE SET google_sub = EXCLUDED.google_sub, role = EXCLUDED.role, last_sign_in_at = now()`,
+      [args.tenantId, args.accountId, args.googleSub, args.email, args.role],
     );
   },
 };
