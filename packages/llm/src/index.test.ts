@@ -74,4 +74,21 @@ describe("fake llm provider", () => {
     expect(out).not.toContain("Guidance:");
     expect(out).not.toMatch(/colophon/i);
   });
+
+  it("treats reactions as chat, not knowledge dumps, and tolerates bare typos", async () => {
+    const llm = new FakeLlmProvider();
+    const sys = (k: string) => ({
+      role: "system" as const,
+      content: ["Rules:", "Approved knowledge:", `- ${k}`].join("\n"),
+    });
+    for (const q of ["niceee", "good", "ok got it", "awesome"]) {
+      const out = await llm.generate({ history: [sys("Debjoy Sarkar — Software Developer portfolio."), { role: "user", content: q }] });
+      expect(out).toMatch(/glad|great|awesome/i);
+      expect(out).not.toContain("overview");
+    }
+    for (const q of ["thnak", "thnak you", "tnx"]) {
+      const out = await llm.generate({ history: [sys("Debjoy Sarkar — Software Developer portfolio."), { role: "user", content: q }] });
+      expect(out).toMatch(/welcome|anytime/i);
+    }
+  });
 });

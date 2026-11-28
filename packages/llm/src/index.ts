@@ -136,9 +136,21 @@ function isGreetingLike(text: string): boolean {
 
 function isThanksLike(t: string, tokens: string[]): boolean {
   if (/^(thanks|thank you|thanks so much|thx|thank you so much|thanks a lot|thankyou|thanku|thnks)$/i.test(t)) return true;
-  // typo-tolerant: "thnak you", "tnank you", "thx" variants
+  // typo-tolerant: "thnak you", "tnank you", bare "thnak"/"thx" variants
   if (tokens.includes("you") && anyFuzzy(tokens, ["thank", "thanks", "thanku", "thx"])) return true;
-  if (tokens.length === 1 && anyFuzzy(tokens, ["thanks", "thankyou", "thx", "thanku"])) return true;
+  if (tokens.length === 1 && anyFuzzy(tokens, ["thank", "thanks", "thankyou", "thx", "thanku", "tnx"])) return true;
+  return false;
+}
+
+/**
+ * Reactions, not questions: "nice", "good", "ok", "got it", "cool", "awesome".
+ * These should get a warm one-liner, never a knowledge dump.
+ */
+function isAckLike(t: string, tokens: string[]): boolean {
+  if (/^(ok|okay|okk|k|nice|good|great|cool|awesome|perfect|superb|lovely|fine|done|noted|understood|got it|i see)$/.test(t)) return true;
+  // "got" alone is too close to "bot" (one edit) — require the full "got it" phrase.
+  if (/got it|gotit/.test(t)) return true;
+  if (tokens.length <= 2 && anyFuzzy(tokens, ["nice", "good", "great", "cool", "awesome", "perfect", "okay", "noted"])) return true;
   return false;
 }
 
@@ -159,15 +171,26 @@ function isWhoAreYouLike(t: string): boolean {
   return /^(who are you|what are you|what is your name|who is this|who r you|what r you)$/.test(t);
 }
 
+/** Drop conversational fillers so "ok got it" / "ok thanks" match their intent. */
+function stripFillers(tokens: string[]): string[] {
+  const fillers = new Set(["ok", "okay", "okk", "k", "oh", "yeah", "yes", "well", "so", "hmm"]);
+  let i = 0;
+  while (i < tokens.length && fillers.has(tokens[i])) i++;
+  return tokens.slice(i);
+}
+
 function isSmallTalkLike(text: string): boolean {
   const raw = text.trim().toLowerCase();
   const t = normTalk(raw.replace(/[!?.,]+$/g, ""));
   const tokens = t.split(" ").filter(Boolean);
+  const core = stripFillers(tokens);
+  const ct = core.join(" ");
   if (isGreetingLike(text)) return true;
   if (isHowAreYouLike(t)) return true;
-  if (isThanksLike(t, tokens)) return true;
-  if (isByeLike(t, tokens)) return true;
+  if (isThanksLike(ct || t, core.length ? core : tokens)) return true;
+  if (isByeLike(ct || t, core.length ? core : tokens)) return true;
   if (isWhoAreYouLike(t)) return true;
+  if (isAckLike(ct || t, core.length ? core : tokens)) return true;
   if (/^(hi|hello|hey)\s*[,.!]?\s*(how are you|how r u|whats up|whatsup|wassup).*/i.test(normTalk(raw))) return true;
   return false;
 }
@@ -175,6 +198,9 @@ function isSmallTalkLike(text: string): boolean {
 function smallTalkReplyFake(text: string): string {
   const t = normTalk(text);
   const tokens = t.split(" ").filter(Boolean);
+  const core = stripFillers(tokens);
+  const ct = core.join(" ") || t;
+  const ctokens = core.length ? core : tokens;
   if (isHowAreYouLike(t)) {
     return pick(text, [
       "I'm doing well, thanks for asking! 😊 How can I help you with this site today?",
@@ -182,13 +208,13 @@ function smallTalkReplyFake(text: string): string {
       "Great to hear from you — I'm doing well! What would you like to know about this site?",
     ]);
   }
-  if (isThanksLike(t, tokens)) {
+  if (isThanksLike(ct, ctokens)) {
     return pick(text, [
       "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.",
       "Anytime! 😊 Anything else I can help with here?",
     ]);
   }
-  if (isByeLike(t, tokens)) {
+  if (isByeLike(ct, ctokens)) {
     return pick(text, [
       "Goodbye! 👋 Feel free to come back anytime you have a question about this site.",
       "See you soon! 👋 I'm here whenever you need anything on this site.",
@@ -196,6 +222,13 @@ function smallTalkReplyFake(text: string): string {
   }
   if (isWhoAreYouLike(t)) {
     return "Hi! I'm the assistant for this site — happy to help with anything about what's on here!";
+  }
+  if (isAckLike(ct, ctokens)) {
+    return pick(text, [
+      "Glad that helped! 😊 Anything else you'd like to know about this site?",
+      "Great! Let me know if you'd like to explore anything else here.",
+      "Awesome — happy to help! What else can I do for you on this site?",
+    ]);
   }
   return pick(text, [
     "Hi there! 👋 How can I help you with this site today?",
