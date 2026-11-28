@@ -283,6 +283,21 @@ export const BotContact = z.object({
 });
 export type BotContact = z.infer<typeof BotContact>;
 
+// P4 website config — optional per-client customization; basic defaults work if not set (§12).
+export const WebsiteConfig = z.object({
+  displayName: z.string().max(100).nullable(),
+  welcomeMessage: z.string().max(500).nullable(),
+  brandColor: z.string().max(20).nullable(),
+  tone: z.enum(["friendly", "professional", "concise"]).nullable(),
+  instructions: z.string().max(2000).nullable(),
+  placement: z.enum(["bottom-right", "bottom-left"]).nullable(),
+  startersEnabled: z.boolean().nullable(),
+});
+export type WebsiteConfig = z.infer<typeof WebsiteConfig>;
+
+export const WebsiteConfigUpdate = WebsiteConfig.partial();
+export type WebsiteConfigUpdate = z.infer<typeof WebsiteConfigUpdate>;
+
 // Provider access grants: the client explicitly permits the provider to SEE
 // (view) or SEE + CHANGE (manage) their dashboard data. Missing/expired/
 // revoked grants fail closed. Manage implies view.

@@ -5,7 +5,7 @@
  * Every cached answer requires fresh valid status; fail closed past expiry.
  */
 import { isStatusValidForFaq, STATUS_TTL_SECONDS, type Manifest, type StatusToken } from "@ragbot/shared";
-import { createSession, fetchManifest, fetchStatus, postChat, type WidgetConfig } from "./api.js";
+import { createSession, fetchManifest, fetchStatus, fetchWebsiteConfig, postChat, type WidgetConfig } from "./api.js";
 import { evaluateAnswer } from "./gate.js";
 import { matchFaq } from "./matcher.js";
 import { createWidgetUI } from "./ui.js";
@@ -95,8 +95,10 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     }
   }
 
+  let websiteConfig: Awaited<ReturnType<typeof fetchWebsiteConfig>> | null = null;
   try {
     [manifest, status] = await Promise.all([fetchManifest(cfg), fetchStatus(cfg)]);
+    try { websiteConfig = await fetchWebsiteConfig(cfg); } catch { /* optional */ }
   } catch {
     ui.setState("error");
     ui.addMessage("notice", "Could not load the assistant. Please reload.");
@@ -107,10 +109,13 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     return;
   }
   ui.setState("ready");
-  // Conversation starters §6 — grounded in manifest FAQs, not fixed for every client
-  if (manifest.faqs.length) {
+  if (websiteConfig) ui.applyConfig({ displayName: websiteConfig.displayName, brandColor: websiteConfig.brandColor });
+  if (websiteConfig?.welcomeMessage) ui.addMessage("bot", websiteConfig.welcomeMessage);
+  // Conversation starters §6 — grounded in manifest FAQs, not fixed for every client; respects startersEnabled
+  if (websiteConfig?.startersEnabled === false) {
+    ui.addSuggestions([]);
+  } else if (manifest.faqs.length) {
     const starters = manifest.faqs.slice(0, 3).map((f) => f.q);
-    // Show starters after a short delay so they appear as welcome prompts
     ui.addSuggestions(starters);
   }
   // Cached answers go stale: re-check status at least every 15 min (spec §12).

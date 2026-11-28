@@ -11,6 +11,7 @@ import { registerKnowledge } from "./knowledge.js";
 import { registerKeys } from "./keys.js";
 import { registerGrants } from "./grants.js";
 import { registerManifests, type ManifestService } from "./manifest.js";
+import { registerWebsiteConfig } from "./websiteConfig.js";
 import { authenticateProvider } from "./auth.js";
 import {
   issueSessionToken,
@@ -30,6 +31,7 @@ import {
   SessionEscalation,
 } from "./escalation.js";
 import { ConversationStore, getContactFromKnowledge } from "./context.js";
+import { getWebsiteConfig } from "./websiteConfig.js";
 import { Breaker } from "./resilience.js";
 import { UsageLedger } from "./usage.js";
 import { assertTenantKeyUsable } from "./apikeys.js";
@@ -253,6 +255,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   registerKeys(app);
   registerGrants(app);
   registerManifests(app, stores, env.MANIFEST_SECRET);
+  registerWebsiteConfig(app, stores);
   const usage = new UsageLedger();
   let pg: PgContext | undefined;
   if (env.STORE_BACKEND === "pg") {
@@ -441,10 +444,11 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     }
     // Session memory — spec §8: remember intent/history for follow-ups like "that product"
     conversations.addUser(parsed.data.sessionToken, message);
-    // Small-talk: greetings + how-are-you/thanks/bye — no retrieval, no code dump; spec §2
+    // Small-talk: greetings + how-are-you/thanks/bye — no retrieval, no code dump; spec §2; optional welcomeMessage (§12)
     if (isSmallTalkMessage(message)) {
       assertHistoryEndsWithUser([{ role: "user", content: message }]);
-      const text = smallTalkReply(message);
+      const wc = getWebsiteConfig(stores, claims.botId);
+      const text = wc.welcomeMessage && isGreetingMessage(message) ? wc.welcomeMessage : smallTalkReply(message);
       sessionSeverity.reset(parsed.data.sessionToken);
       conversations.addAssistant(parsed.data.sessionToken, text, []);
       const citations: string[] = [];
@@ -505,8 +509,14 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
         sessionSeverity.reset(parsed.data.sessionToken);
         conversations.markResolved(parsed.data.sessionToken);
         citations = [...new Set(hits.map((h) => h.jobId))];
-        // Adaptive tone per situation — spec §7; context-aware prompt — specs §2,3,4,8
-        const tone = adaptiveTone(situation);
+        // Adaptive tone per situation — spec §7; context-aware prompt — specs §2,3,4,8; optional client config §12
+        const baseTone = adaptiveTone(situation);
+        const websiteCfg = getWebsiteConfig(stores, claims.botId);
+        const tone = websiteCfg.instructions
+          ? `${baseTone} Client instructions: ${websiteCfg.instructions}${websiteCfg.tone ? ` Preferred tone: ${websiteCfg.tone}.` : ""}`
+          : websiteCfg.tone
+            ? `${baseTone} Preferred tone: ${websiteCfg.tone}.`
+            : baseTone;
         const history = conversations.getHistoryForPrompt(parsed.data.sessionToken, 4);
         const mem = conversations.get(parsed.data.sessionToken);
         const systemPrompt = buildGroundedSystemPrompt(hits, {

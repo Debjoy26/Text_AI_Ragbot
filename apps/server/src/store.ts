@@ -4,6 +4,7 @@ import type {
   ProvisionResult,
   StoredServiceRequest,
   Subscription,
+  WebsiteConfig,
 } from "@ragbot/shared";
 
 /**
@@ -45,6 +46,8 @@ export interface Stores {
   notified: Set<string>;
   /** Per-tenant Gemini keys (platform default = absent). Secrets stay ciphertext. */
   tenantKeys: Map<string, TenantKeyEntry>;
+  /** P4 optional website config per bot — defaults work if never set (§12). */
+  websiteConfigs: Map<string, WebsiteConfig>;
 }
 
 export const MAX_UNANSWERED = 500;
@@ -71,6 +74,7 @@ export function createStores(): Stores {
     notified: new Set<string>(),
     tenantKeys: new Map(),
     grants: new Map(),
+    websiteConfigs: new Map(),
   };
 }
 

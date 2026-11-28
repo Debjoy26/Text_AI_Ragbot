@@ -22,6 +22,17 @@ export async function fetchStatus(cfg: WidgetConfig): Promise<StatusToken> {
   return StatusToken.parse(await res.json());
 }
 
+export async function fetchWebsiteConfig(cfg: WidgetConfig): Promise<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; placement: string | null; startersEnabled: boolean | null }> {
+  try {
+    const res = await fetch(`${cfg.cdnBase}/m/${cfg.botId}/config`);
+    if (!res.ok) return { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null };
+    const body = (await res.json()) as { config?: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; placement: string | null; startersEnabled: boolean | null } };
+    return body.config ?? { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null };
+  } catch {
+    return { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null };
+  }
+}
+
 export async function createSession(
   cfg: WidgetConfig,
   args: { publicWidgetId: string; origin: string; challenge?: string },

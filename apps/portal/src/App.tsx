@@ -14,7 +14,7 @@ declare global {
   }
 }
 
-type Tab = "dashboard" | "service" | "knowledge" | "faqs" | "origins" | "team" | "subscription" | "unanswered" | "install";
+type Tab = "dashboard" | "service" | "knowledge" | "faqs" | "origins" | "team" | "subscription" | "unanswered" | "install" | "appearance";
 
 const NULLS = {
   orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null,
@@ -175,6 +175,7 @@ export default function App() {
     { id: "subscription", label: "Subscription" },
     { id: "unanswered", label: "Unanswered" },
     { id: "install", label: "Install" },
+    { id: "appearance", label: "Appearance (optional)" },
   ];
 
   return (
@@ -219,6 +220,7 @@ export default function App() {
           <div style={{ display: tab === "subscription" ? undefined : "none" }}><SubscriptionTab api={api} botId={botId} run={run} /></div>
           <div style={{ display: tab === "unanswered" ? undefined : "none" }}><UnansweredTab api={api} botId={botId} run={run} /></div>
           <div style={{ display: tab === "install" ? undefined : "none" }}><InstallTab api={api} apiBase={apiBase} botId={botId} /></div>
+          <div style={{ display: tab === "appearance" ? undefined : "none" }}><AppearanceTab api={api} botId={botId} run={run} /></div>
         </main>
       </div>
     </div>
@@ -705,6 +707,61 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
         <h3 style={{ marginTop: 0 }}>Step 4 — removing it</h3>
         <p>Delete the snippet from your pages. The bot disappears immediately — no uninstall, no residue. Your knowledge and settings stay saved here for later.</p>
         <p style={{ color: "#64748b", fontSize: 13 }}>The snippet never contains secrets (the public ID is not authentication), and the bot serves only your allowlisted origins.</p>
+      </Card>
+    </div>
+  );
+}
+
+function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>) => Promise<unknown>; }) {
+  const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null } | null>(null);
+  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true });
+  const [loaded, setLoaded] = useState(false);
+  async function load() {
+    if (!api || !botId) return;
+    const r = (await run("load-config", () => api.websiteConfig(botId))) as unknown as { config: typeof cfg } | undefined;
+    if (r?.config) {
+      setCfg(r.config);
+      setDraft({
+        displayName: r.config.displayName ?? "",
+        welcomeMessage: r.config.welcomeMessage ?? "",
+        brandColor: r.config.brandColor ?? "",
+        tone: r.config.tone ?? "",
+        instructions: r.config.instructions ?? "",
+        placement: r.config.placement ?? "bottom-right",
+        startersEnabled: r.config.startersEnabled ?? true,
+      });
+      setLoaded(true);
+    }
+  }
+  useEffect(() => { void load(); }, [api, botId]);
+  if (!api || !botId) return <Card><p>Select a bot in Dashboard first.</p></Card>;
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Appearance (optional)</h2>
+      <Card>
+        <p style={{ color: "#64748b", fontSize: 13 }}>All fields are optional — leave blank to use our basic defaults. The widget works without any customization; these are only if you want your brand.</p>
+        {!loaded ? <p style={{ color: "#64748b" }}>Loading…</p> : (
+          <>
+            <label>Assistant display name<br /><input value={draft.displayName} onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} size={40} placeholder="e.g. Acme Help" /></label><br /><br />
+            <label>Welcome message<br /><input value={draft.welcomeMessage} onChange={(e) => setDraft({ ...draft, welcomeMessage: e.target.value })} size={60} placeholder="Hi! How can I help?" /></label><br /><br />
+            <label>Brand color (hex)<br /><input value={draft.brandColor} onChange={(e) => setDraft({ ...draft, brandColor: e.target.value })} size={12} placeholder="#1d4ed8" /></label><br /><br />
+            <label>Tone<br /><select value={draft.tone} onChange={(e) => setDraft({ ...draft, tone: e.target.value })}><option value="">default</option><option value="friendly">friendly</option><option value="professional">professional</option><option value="concise">concise</option></select></label><br /><br />
+            <label>Placement<br /><select value={draft.placement} onChange={(e) => setDraft({ ...draft, placement: e.target.value })}><option value="bottom-right">bottom-right</option><option value="bottom-left">bottom-left</option></select></label><br /><br />
+            <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} placeholder="e.g. Be concise, use friendly tone" /></label><br /><br />
+            <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} /> Show conversation starters</label><br /><br />
+            <button onClick={() => run("save-config", () => api.updateWebsiteConfig(botId, {
+              displayName: draft.displayName || null,
+              welcomeMessage: draft.welcomeMessage || null,
+              brandColor: draft.brandColor || null,
+              tone: draft.tone || null,
+              instructions: draft.instructions || null,
+              placement: draft.placement,
+              startersEnabled: draft.startersEnabled,
+            })).then(() => load())}>Save appearance</button>{" "}
+            <span style={{ color: "#64748b", fontSize: 12 }}>Saved per bot; basic defaults apply if left empty.</span>
+          </>
+        )}
+        {cfg && <pre style={{ background: "#f1f5f9", padding: 8, borderRadius: 8, fontSize: 12, overflowX: "auto", marginTop: 12 }}>{JSON.stringify(cfg, null, 2)}</pre>}
       </Card>
     </div>
   );

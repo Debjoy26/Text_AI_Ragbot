@@ -54,6 +54,7 @@ export interface WidgetUI {
   addMessage: (from: "bot" | "user" | "notice", text: string) => void;
   addSuggestions: (suggestions: string[]) => void;
   setThinking: (on: boolean) => void;
+  applyConfig: (cfg: { displayName?: string | null; brandColor?: string | null }) => void;
   destroy: () => void;
 }
 
@@ -160,6 +161,17 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
         list.appendChild(div);
       } else if (!on && existing) {
         existing.remove();
+      }
+    },
+    applyConfig: (cfg) => {
+      if (cfg.displayName) {
+        const head = panel.querySelector(".rb-head span") as HTMLElement | null;
+        if (head) head.textContent = cfg.displayName;
+      }
+      if (cfg.brandColor && /^#[0-9a-fA-F]{6}$/.test(cfg.brandColor)) {
+        btn.style.background = cfg.brandColor;
+        const head = panel.querySelector(".rb-head") as HTMLElement | null;
+        if (head) head.style.background = cfg.brandColor;
       }
     },
     destroy: () => host.remove(),
