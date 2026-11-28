@@ -25,6 +25,35 @@ function isGreetingLike(text: string): boolean {
   return /^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there)[\s!.,?]*$/i.test(t);
 }
 
+function isSmallTalkLike(text: string): boolean {
+  const raw = text.trim().toLowerCase();
+  const t = raw.replace(/[!?.,]+$/g, "").trim();
+  if (isGreetingLike(text)) return true;
+  if (/^(how are you|how r u|how are you doing|how are u doing|how's it going|hows it going|how is it going|what's up|whats up|wassup|how are ya|how are ya doing)$/i.test(t)) return true;
+  if (/^(thanks|thank you|thanks so much|thx|thank you so much|thanks a lot)$/i.test(t)) return true;
+  if (/^(bye|goodbye|see you|see ya|cya|take care|good night)$/i.test(t)) return true;
+  if (/^(who are you|what are you|what is your name|who is this)$/i.test(t)) return true;
+  if (/^(hi|hello|hey)\s*[,.!]?\s*(how are you|how r u|what's up).*/i.test(raw)) return true;
+  return false;
+}
+
+function smallTalkReplyFake(text: string): string {
+  const t = text.trim().toLowerCase();
+  if (/how are you|how r u|how's it going|what's up|wassup/i.test(t)) {
+    return "I'm doing well, thanks for asking! 😊 I'm here to help with questions about this site — ask me anything from the approved content and I'll share what I have. What would you like to know?";
+  }
+  if (/thanks|thank you|thx/i.test(t)) {
+    return "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.";
+  }
+  if (/bye|goodbye|see you|cya/i.test(t)) {
+    return "Goodbye! 👋 Feel free to come back anytime you have a question about this site.";
+  }
+  if (/who are you|what are you|what is your name/i.test(t)) {
+    return "I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll help!";
+  }
+  return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
+}
+
 function cleanChunkForFake(text: string): string {
   return text
     .replace(/<[^>]*>/g, " ")
@@ -40,9 +69,9 @@ export class FakeLlmProvider implements LlmProvider {
     if (!last || last.role !== "user") {
       throw new Error("history must end with a user turn");
     }
-    // Greeting path — generic, tenant-agnostic, no knowledge needed
-    if (isGreetingLike(last.content)) {
-      return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
+    // Small-talk path — generic, tenant-agnostic, no retrieval
+    if (isSmallTalkLike(last.content)) {
+      return smallTalkReplyFake(last.content);
     }
     const system = input.history.find((h) => h.role === "system")?.content ?? "";
     const knowledgeMatch = system.match(/Approved knowledge:\s*([\s\S]*)/i);

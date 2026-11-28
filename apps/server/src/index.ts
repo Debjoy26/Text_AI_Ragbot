@@ -39,8 +39,43 @@ function isGreetingMessage(text: string): boolean {
   return /^(hi|hello|hey|hola|namaste|greetings|howdy|yo|good\s*(morning|afternoon|evening)|hi\s+there|hello\s+there|hey\s+there|hey!*|hi!*|hello!*)[\s!.,?]*$/i.test(t);
 }
 
-function greetingReply(): string {
+function isSmallTalkMessage(text: string): boolean {
+  const raw = text.trim().toLowerCase();
+  const t = raw.replace(/[!?.,]+$/g, "").trim();
+  if (isGreetingMessage(text)) return true;
+  if (/^(how are you|how r u|how are you doing|how are u doing|how's it going|hows it going|how is it going|what's up|whats up|wassup|how are ya|how are ya doing|how are you\?*)$/i.test(t)) return true;
+  if (/^(thanks|thank you|thanks so much|thx|thank you so much|thanks a lot)$/i.test(t)) return true;
+  if (/^(bye|goodbye|see you|see ya|cya|take care|good night)$/i.test(t)) return true;
+  if (/^(who are you|what are you|what is your name|who is this)$/i.test(t)) return true;
+  if (/^(hi|hello|hey)\s*[,.!]?\s*(how are you|how r u|what's up).*/i.test(raw)) return true;
+  // bare how-are-you with punctuation already stripped above
+  if (/^how are you$/i.test(t)) return true;
+  return false;
+}
+
+function smallTalkReply(text: string): string {
+  const t = text.trim().toLowerCase();
+  if (/how are you|how r u|how's it going|what's up|wassup/i.test(t)) {
+    return "I'm doing well, thanks for asking! 😊 I'm here to help with questions about this site — ask me anything from the approved content and I'll share what I have. What would you like to know?";
+  }
+  if (/thanks|thank you|thx/i.test(t)) {
+    return "You're welcome! Happy to help — let me know if there's anything else you'd like to know about this site.";
+  }
+  if (/bye|goodbye|see you|cya/i.test(t)) {
+    return "Goodbye! 👋 Feel free to come back anytime you have a question about this site.";
+  }
+  if (/who are you|what are you|what is your name/i.test(t)) {
+    return "I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll help!";
+  }
   return "Hi there! 👋 I'm your assistant for this site — I answer from the site's approved knowledge. Ask me anything about what's on this site and I'll share what I have. What would you like to know?";
+}
+
+function greetingReply(): string {
+  return smallTalkReply("hi");
+}
+
+function isCodeLike(text: string): boolean {
+  return /\bclassList\b|\bquerySelector\b|\bdataset\b|=>|\bfunction\s*\(|\brow\.dataset|\bvisibleCountEl\b|\bnoResultsEl\b/i.test(text);
 }
 
 function sanitizeForPrompt(text: string): string {
@@ -289,10 +324,10 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       audit(ctx, "budget.exhausted", `bot:${claims.botId}`, reserve.exhausted);
       return reply.status(429).send({ code: "quota_exhausted", message: "tenant budget exhausted" });
     }
-    // Greeting small-talk: personalized welcome without requiring retrieval
-    if (isGreetingMessage(message)) {
+    // Small-talk: greetings + how-are-you/thanks/bye — no retrieval, no code dump
+    if (isSmallTalkMessage(message)) {
       assertHistoryEndsWithUser([{ role: "user", content: message }]);
-      const text = greetingReply();
+      const text = smallTalkReply(message);
       sessionSeverity.reset(parsed.data.sessionToken);
       const citations: string[] = [];
       const tokensOut = Math.max(estimateTokens(text) - 1, 0);
@@ -326,12 +361,14 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     let citations: string[];
     try {
       const [queryEmbedding] = await llmBreaker.run(() => llm.embed({ texts: [message] }));
-      const hits = searchActive(app.knowledge, {
+      let hits = searchActive(app.knowledge, {
         tenantId,
         botId: claims.botId,
         queryEmbedding,
         topK: 3,
       });
+      // Drop code-like chunks (ingested script/JS) — prevents `how are you` leaking JS
+      hits = hits.filter((h) => !isCodeLike(h.text));
       if (hits.length === 0 || !citationsValid(app.knowledge, tenantId, claims.botId, hits)) {
         if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
           return handoffReply("repeated no-answer");
