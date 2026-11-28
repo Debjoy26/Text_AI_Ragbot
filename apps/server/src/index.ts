@@ -804,6 +804,8 @@ export async function start(): Promise<void> {
     await app.backend.hydrate().catch((err) => console.error("hydrate failed", err));
     await app.backend.hydrateKnowledge(app.knowledge).catch((err) => console.error("hydrateKnowledge failed", err));
     await app.backend.hydrateManifests(app.manifests).catch((err) => console.error("hydrateManifests failed", err));
+    await app.backend.hydrateAudit().catch((err) => console.error("hydrateAudit failed", err));
+    app.backend.attachAuditPersister();
   }
   const stopJobs = startJobs({ stores: app.stores, backend: app.backend, mailer: app.mailer, manifests: app.manifests });
   const shutdown = async () => {

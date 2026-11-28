@@ -24,19 +24,40 @@ export const auditEvents: Array<{
   reason?: string;
 }> = [];
 
+/**
+ * Optional durable sink. The backend attaches a fire-and-forget PG writer on
+ * boot (`attachAuditPersister`); without PG this stays null and audit is
+ * memory-only. Never throws — logging must never break serving.
+ */
+let auditPersister: ((e: { actor: string; action: string; entity: string; tenantId: string | null; reason?: string }) => void) | null = null;
+
+export function setAuditPersister(
+  fn: ((e: { actor: string; action: string; entity: string; tenantId: string | null; reason?: string }) => void) | null,
+): void {
+  auditPersister = fn;
+}
+
 export function audit(
   ctx: RequestContext,
   action: string,
   entity: string,
   reason?: string,
 ): void {
-  auditEvents.push({
+  const entry = {
     at: new Date().toISOString(),
     actor: ctx.actor,
     action,
     entity,
     tenantId: ctx.tenantId,
     reason,
-  });
+  };
+  auditEvents.push(entry);
   while (auditEvents.length > MAX_AUDIT_EVENTS) auditEvents.shift();
+  if (auditPersister) {
+    try {
+      auditPersister(entry);
+    } catch {
+      // Logging failures are non-fatal by design.
+    }
+  }
 }

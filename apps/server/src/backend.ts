@@ -14,6 +14,7 @@ import {
 } from "@ragbot/db";
 import type { EmailSender, OutgoingEmail } from "@ragbot/email";
 import type { Subscription } from "@ragbot/shared";
+import { setAuditPersister, auditEvents, MAX_AUDIT_EVENTS } from "./tenant.js";
 import { monthKey, UsageLedger, type UsageAlert, type UsageCounters } from "./usage.js";
 import type { Stores } from "./store.js";
 
@@ -604,6 +605,59 @@ export class Backend {
       });
     } catch (err) {
       console.error("mirrorWatermarkToggle failed (non-fatal):", err);
+    }
+  }
+
+  /**
+   * Durable timestamp log for every visitor, client, and provider action.
+   * Fire-and-forget via the audit() hook; direct pool query (service role
+   * bypasses RLS) so provider-global events with null tenant also persist.
+   */
+  async mirrorAudit(args: { tenantId: string | null; actor: string; action: string; entity: string; reason?: string }): Promise<void> {
+    if (!this.pg) return;
+    try {
+      await this.pg.pool.query(
+        "INSERT INTO audit_log (tenant_id, actor, action, entity, reason) VALUES ($1, $2, $3, $4, $5)",
+        [args.tenantId, args.actor, args.action, args.entity, args.reason ?? null],
+      );
+    } catch (err) {
+      console.error("mirrorAudit failed (non-fatal):", err);
+    }
+  }
+
+  /** Attach the durable sink so every audit() call (visitor/client/provider) also lands in PG. */
+  attachAuditPersister(): void {
+    if (!this.pg) return;
+    setAuditPersister((e) => {
+      void this.mirrorAudit({ tenantId: e.tenantId, actor: e.actor, action: e.action, entity: e.entity, reason: e.reason }).catch(() => {});
+    });
+  }
+
+  /**
+   * Load recent audit history into memory on cold start. Only fills when memory
+   * is empty (fresh boot), so repeated hydrates never duplicate entries.
+   */
+  async hydrateAudit(): Promise<void> {
+    if (!this.pg) return;
+    if (auditEvents.length > 0) return;
+    try {
+      const res = await this.pg.pool.query(
+        "SELECT tenant_id, actor, action, entity, reason, created_at FROM audit_log ORDER BY created_at DESC LIMIT 1000",
+      );
+      const rows = (res.rows as Record<string, unknown>[]).reverse();
+      for (const row of rows) {
+        auditEvents.push({
+          at: new Date((row as Record<string, unknown>).created_at as string).toISOString(),
+          actor: String((row as Record<string, unknown>).actor),
+          action: String((row as Record<string, unknown>).action),
+          entity: String((row as Record<string, unknown>).entity),
+          tenantId: (row as Record<string, unknown>).tenant_id ? String((row as Record<string, unknown>).tenant_id) : null,
+          reason: (row as Record<string, unknown>).reason ? String((row as Record<string, unknown>).reason) : undefined,
+        });
+        while (auditEvents.length > MAX_AUDIT_EVENTS) auditEvents.shift();
+      }
+    } catch (err) {
+      console.error("hydrateAudit failed (non-fatal):", err);
     }
   }
 
