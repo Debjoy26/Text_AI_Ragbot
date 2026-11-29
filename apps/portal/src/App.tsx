@@ -777,7 +777,7 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
       </Card>
       <Card>
         <h3 style={{ marginTop: 0 }}>Step 2b — real bot check (production only, optional for testing)</h3>
-        <p style={{ color: "#64748b", fontSize: 13 }}>The snippet above uses a test handshake, which is fine for trying things out. For production, solve a Cloudflare Turnstile challenge on your page first and hand its token to the widget — the snippet is generated without it because the token is fresh per visitor and can't be baked in.</p>
+        <p style={{ color: "#64748b", fontSize: 13 }}>The snippet above uses a test handshake, which is fine for trying things out. Your provider enables the real bot check per bot (see Appearance → Bot check) — only then do you need the wiring below; the snippet is generated without a token because it is fresh per visitor and can't be baked in.</p>
         <pre style={{ background: "#0f172a", color: "#e2e8f0", padding: 12, borderRadius: 8, overflowX: "auto" }}>{`<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n<div class="cf-turnstile" data-sitekey="YOUR_TURNSTILE_SITE_KEY" data-callback="onTurnstile" data-size="invisible"></div>\n<script>\n  function onTurnstile(token) {\n    var s = document.createElement("script");\n    s.src = "${cdn}/v1/widget.js";\n    s.dataset.bot = "${publicId || "YOUR_PUBLIC_WIDGET_ID"}";\n    s.dataset.api = "${apiBase}";\n    s.dataset.challenge = token;\n    document.body.appendChild(s);\n  }\n</script>`}</pre>
         <p style={{ color: "#64748b", fontSize: 13 }}>Skip this card entirely until launch — without it, the widget still works in staging mode.</p>
       </Card>
@@ -800,7 +800,7 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
 }
 
 function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>; }) {
-  const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null } | null>(null);
+  const [cfg, setCfg] = useState<{ displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null; challengeRequired: boolean | null } | null>(null);
   const [wm, setWm] = useState<{ text: string; link: string | null } | null | undefined>(undefined);
   const [loaded, setLoaded] = useState(false);
   async function load() {
@@ -834,6 +834,7 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
             {row("Placement", cfg.placement ?? "bottom-right")}
             {row("Conversation starters", cfg.startersEnabled === false ? "hidden" : "shown")}
             {row("Widget visibility", cfg.visibility === false ? "hidden everywhere" : "visible")}
+        {row("Bot check (Turnstile)", cfg.challengeRequired === true ? "required — visitors solve a challenge" : "off — origin + rate limits apply")}
             {row("Watermark", wm === undefined ? "…" : wm ? (wm.link ? `${wm.text} (${wm.link})` : wm.text) : "hidden for this bot")}
           </>
         )}

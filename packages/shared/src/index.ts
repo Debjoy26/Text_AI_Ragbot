@@ -293,6 +293,8 @@ export const WebsiteConfig = z.object({
   placement: z.enum(["bottom-right", "bottom-left"]).nullable(),
   startersEnabled: z.boolean().nullable(),
   visibility: z.boolean().nullable(),
+  /** Provider-owned bot check: when true, /v/session enforces Turnstile. Default off. */
+  challengeRequired: z.boolean().nullable(),
 });
 export type WebsiteConfig = z.infer<typeof WebsiteConfig>;
 

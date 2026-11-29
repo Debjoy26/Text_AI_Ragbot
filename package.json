@@ -10,6 +10,7 @@
   "scripts": {
     "install:all": "pnpm install --frozen-lockfile",
     "build": "pnpm -r build",
+    "pretest": "pnpm -r build",
     "test": "pnpm -r test",
     "migrate": "pnpm --filter @ragbot/db migrate",
     "backup": "pnpm --filter @ragbot/db backup",

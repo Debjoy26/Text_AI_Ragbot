@@ -29,6 +29,7 @@ describe("provider-owned per-bot appearance", () => {
     const before = await app.inject({ method: "GET", url: `/p/bots/${botId}/config`, headers: { authorization: PROVIDER } });
     expect(before.statusCode).toBe(200);
     expect(before.json().config.displayName).toBeNull();
+    expect(before.json().config.challengeRequired).toBeNull();
 
     const bad = await app.inject({
       method: "POST", url: `/p/bots/${botId}/config`, headers: { authorization: PROVIDER },
@@ -38,11 +39,12 @@ describe("provider-owned per-bot appearance", () => {
 
     const saved = await app.inject({
       method: "POST", url: `/p/bots/${botId}/config`, headers: { authorization: PROVIDER },
-      payload: { config: { displayName: "Acme Help", welcomeMessage: "Hi! How can I help?", brandColor: "#1d4ed8", placement: "bottom-left" } },
+      payload: { config: { displayName: "Acme Help", welcomeMessage: "Hi! How can I help?", brandColor: "#1d4ed8", placement: "bottom-left", challengeRequired: true } },
     });
     expect(saved.statusCode).toBe(200);
     expect(saved.json().config.displayName).toBe("Acme Help");
     expect(saved.json().config.placement).toBe("bottom-left");
+    expect(saved.json().config.challengeRequired).toBe(true);
 
     const missing = await app.inject({ method: "GET", url: "/p/bots/nope/config", headers: { authorization: PROVIDER } });
     expect(missing.statusCode).toBe(404);

@@ -13,6 +13,7 @@ const DEFAULTS: Required<WebsiteConfig> = {
   placement: null,
   startersEnabled: null,
   visibility: null,
+  challengeRequired: null,
 };
 
 function mergeConfigs(...cfgs: (WebsiteConfig | null | undefined)[]): WebsiteConfig {

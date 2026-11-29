@@ -50,7 +50,7 @@ function fakePgPool(captured: { text: string; params: unknown[] }[]) {
       return { rows: [{ tenant_id: TID, bot_id: "b2", month: "2026-11", messages: 3, tokens_in: 10, tokens_out: 5 }] };
     }
     if (text.includes("FROM website_configs")) {
-      return { rows: [{ bot_id: "b2", display_name: "Acme", welcome_message: null, brand_color: null, tone: null, instructions: null, placement: "bottom-right", starters_enabled: true, visibility: true }] };
+      return { rows: [{ bot_id: "b2", display_name: "Acme", welcome_message: null, brand_color: null, tone: null, instructions: null, placement: "bottom-right", starters_enabled: true, visibility: true, challenge_required: true }] };
     }
     if (text.includes("FROM branding_allowed")) return { rows: [{ bot_id: "b2", enabled: true }] };
     if (text.includes("FROM watermark_global")) return { rows: [{ text: "Powered by RAGbot", link: null }] };
@@ -145,6 +145,7 @@ describe("hydrate everything without duplication (cold-start persistence)", () =
     expect(stores.grants.size).toBe(1);
     expect(stores.tenantKeys.size).toBe(1);
     expect(stores.websiteConfigs.size).toBe(1);
+    expect(stores.websiteConfigs.get("b2")?.challengeRequired).toBe(true);
     expect(stores.brandingAllowed.size).toBe(1);
     expect(stores.flags.llmStopped).toBe(true);
     expect(stores.watermark.text).toBe("Powered by RAGbot");

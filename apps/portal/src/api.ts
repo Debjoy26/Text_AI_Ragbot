@@ -92,7 +92,7 @@ export function createClient(apiBase: string, token: string) {
   bots: () =>
     call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/c/bots`),
   websiteConfig: (botId: string) =>
-    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
+    call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null; challengeRequired: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
   watermark: (botId: string) =>
     call<{ watermark: { text: string; link: string | null } | null }>(`/m/${encodeURIComponent(botId)}/watermark`),
   crawl: (botId: string, startUrl: string, maxPages?: number) =>

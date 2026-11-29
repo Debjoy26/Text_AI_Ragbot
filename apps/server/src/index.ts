@@ -600,20 +600,29 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     if (typeof body.publicWidgetId !== "string" || typeof body.origin !== "string") {
       return reply.status(400).send({ code: "bad_request", message: "publicWidgetId and origin required" });
     }
-    // Turnstile: real verification when TURNSTILE_SECRET is set, test-token behavior otherwise
-    // (production always demands the real thing).
-    const challengeOk = await verifyTurnstile(
-      typeof body.challenge === "string" ? body.challenge : undefined,
-      { remoteIp: req.ip },
-    );
-    if (!challengeOk) {
-      return reply.status(403).send({ code: "challenge_required", message: "bot check failed" });
-    }
     const bot = [...stores.bots.values()].find((b) => b.publicWidgetId === body.publicWidgetId);
     if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
     const allowed = stores.origins.get(bot.botId);
     if (!allowed || !allowed.has(body.origin as string)) {
       return reply.status(403).send({ code: "forbidden", message: "origin not allowed" });
+    }
+    // Turnstile bot check is per-bot and off by default: most bots rely on
+    // origin binding + rate limits + budgets, with zero per-client Cloudflare
+    // setup. The provider enables it per bot under attack (console → Bots →
+    // branding/appearance). When enabled: real verification when
+    // TURNSTILE_SECRET is set, test-token behavior otherwise (production
+    // always demands the real thing); missing secret fails closed.
+    if (getWebsiteConfig(stores, bot.botId).challengeRequired === true) {
+      if (!process.env.TURNSTILE_SECRET) {
+        return reply.status(503).send({ code: "challenge_unconfigured", message: "bot check required but not configured — contact provider" });
+      }
+      const challengeOk = await verifyTurnstile(
+        typeof body.challenge === "string" ? body.challenge : undefined,
+        { remoteIp: req.ip },
+      );
+      if (!challengeOk) {
+        return reply.status(403).send({ code: "challenge_required", message: "bot check failed" });
+      }
     }
     return { sessionToken: issueSessionToken(env.SESSION_SECRET, { botId: bot.botId, origin: body.origin as string }) };
   });

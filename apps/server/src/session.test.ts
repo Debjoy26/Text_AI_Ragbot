@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "./index.js";
 import { issueSessionToken, RateLimiter, verifySessionToken, verifyTurnstile } from "./session.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  delete process.env.TURNSTILE_SECRET;
+});
 
 const TENANT_A = "11111111-1111-1111-1111-111111111111";
 const clientAuth = (t: string, r = "owner") => `Bearer test-client:${t}:${r}`;
@@ -85,15 +91,16 @@ describe("P3 visitor session + chat gating", () => {
     return provisioned;
   }
 
-  it("issues sessions only for registered origins with a passing challenge", async () => {
+  it("issues sessions only for registered origins (challenge is per-bot opt-in)", async () => {
     const app = buildApp();
     const { publicWidgetId } = await botWithOrigin(app);
+    // Default: no bot check — junk or missing challenge still passes.
     const noChallenge = await app.inject({
       method: "POST",
       url: "/v/session",
       payload: { publicWidgetId, origin: "example.com" },
     });
-    expect(noChallenge.statusCode).toBe(403);
+    expect(noChallenge.statusCode).toBe(200);
     const wrongOrigin = await app.inject({
       method: "POST",
       url: "/v/session",
@@ -107,6 +114,55 @@ describe("P3 visitor session + chat gating", () => {
     });
     expect(ok.statusCode).toBe(200);
     expect(typeof ok.json().sessionToken).toBe("string");
+  });
+
+  it("enforces Turnstile only when the provider enabled the bot check", async () => {
+    const app = buildApp();
+    const { botId, publicWidgetId } = await botWithOrigin(app);
+    const payload = (challenge?: string) => ({
+      publicWidgetId,
+      origin: "example.com",
+      ...(challenge === undefined ? {} : { challenge }),
+    });
+    // Off by default: junk challenge is ignored.
+    const lax = await app.inject({ method: "POST", url: "/v/session", payload: payload("junk-token") });
+    expect(lax.statusCode).toBe(200);
+    // Provider turns the check on for this bot.
+    const enabled = await app.inject({
+      method: "POST", url: `/p/bots/${botId}/config`, headers: { authorization: PROVIDER },
+      payload: { config: { challengeRequired: true } },
+    });
+    expect(enabled.statusCode).toBe(200);
+    // No server Turnstile secret in tests: fail closed with a clear code, not a silent pass.
+    const missing = await app.inject({ method: "POST", url: "/v/session", payload: payload() });
+    expect(missing.statusCode).toBe(503);
+    expect(missing.json().code).toBe("challenge_unconfigured");
+    const junk = await app.inject({ method: "POST", url: "/v/session", payload: payload("junk-token") });
+    expect(junk.statusCode).toBe(503);
+    // With a secret + passing verification, sessions flow again.
+    vi.stubEnv("TURNSTILE_SECRET", "s3cr3t");
+    const fetchImpl = (async () => new Response(JSON.stringify({ success: true }), { status: 200 })) as typeof fetch;
+    vi.stubGlobal("fetch", vi.fn(fetchImpl));
+    try {
+      const ok = await app.inject({ method: "POST", url: "/v/session", payload: payload("real-token") });
+      expect(ok.statusCode).toBe(200);
+      expect(typeof ok.json().sessionToken).toBe("string");
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.TURNSTILE_SECRET;
+    }
+    // Real verification that fails still 403s.
+    vi.stubEnv("TURNSTILE_SECRET", "s3cr3t");
+    const badFetch = (async () => new Response(JSON.stringify({ success: false }), { status: 200 })) as typeof fetch;
+    vi.stubGlobal("fetch", vi.fn(badFetch));
+    try {
+      const bad = await app.inject({ method: "POST", url: "/v/session", payload: payload("real-token") });
+      expect(bad.statusCode).toBe(403);
+      expect(bad.json().code).toBe("challenge_required");
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.TURNSTILE_SECRET;
+    }
   });
 
   it("chats only with a valid session on an active bot", async () => {

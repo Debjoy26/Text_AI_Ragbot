@@ -231,7 +231,7 @@ export class Backend {
 
       // Website configs / branding gates / watermark (009 tables may not exist on old DBs — non-fatal)
       try {
-        const cfgRes = await this.pg.pool.query(`SELECT bot_id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility FROM website_configs`);
+        const cfgRes = await this.pg.pool.query(`SELECT bot_id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility, challenge_required FROM website_configs`);
         for (const row of (cfgRes.rows as Record<string, unknown>[])) {
           this.stores.websiteConfigs.set(String((row as Record<string, unknown>).bot_id), {
             displayName: (row as Record<string, unknown>).display_name ? String((row as Record<string, unknown>).display_name) : null,
@@ -240,10 +240,11 @@ export class Backend {
             tone: (row as Record<string, unknown>).tone ? (String((row as Record<string, unknown>).tone) as never) : null,
             instructions: (row as Record<string, unknown>).instructions ? String((row as Record<string, unknown>).instructions) : null,
             placement: (row as Record<string, unknown>).placement ? (String((row as Record<string, unknown>).placement) as never) : null,
-            startersEnabled: (row as Record<string, unknown>).starters_enabled == null ? null : Boolean((row as Record<string, unknown>).starters_enabled),
-            visibility: (row as Record<string, unknown>).visibility == null ? null : Boolean((row as Record<string, unknown>).visibility),
-          });
-        }
+        startersEnabled: (row as Record<string, unknown>).starters_enabled == null ? null : Boolean((row as Record<string, unknown>).starters_enabled),
+        visibility: (row as Record<string, unknown>).visibility == null ? null : Boolean((row as Record<string, unknown>).visibility),
+        challengeRequired: (row as Record<string, unknown>).challenge_required == null ? null : Boolean((row as Record<string, unknown>).challenge_required),
+      });
+      }
       } catch {}
       try {
         const brandRes = await this.pg.pool.query(`SELECT bot_id, enabled FROM branding_allowed`);
@@ -271,6 +272,8 @@ export class Backend {
             placement: ga.placement ? (String(ga.placement) as never) : null,
             startersEnabled: ga.starters_enabled == null ? null : Boolean(ga.starters_enabled),
             visibility: ga.visibility == null ? null : Boolean(ga.visibility),
+            // No global-appearance column for this yet: provider default is per-bot.
+            challengeRequired: null,
           };
         }
       } catch {}
@@ -648,10 +651,10 @@ export class Backend {
     try {
       await withTenantTx(this.pg.pool, tenantId, async (db) => {
         await db.query(
-          `INSERT INTO website_configs (bot_id, tenant_id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility, updated_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
-           ON CONFLICT (bot_id) DO UPDATE SET display_name = $3, welcome_message = $4, brand_color = $5, tone = $6, instructions = $7, placement = $8, starters_enabled = $9, visibility = $10, updated_at = now()`,
-          [botId, tenantId, (cfg as Record<string, unknown>).displayName ?? null, (cfg as Record<string, unknown>).welcomeMessage ?? null, (cfg as Record<string, unknown>).brandColor ?? null, (cfg as Record<string, unknown>).tone ?? null, (cfg as Record<string, unknown>).instructions ?? null, (cfg as Record<string, unknown>).placement ?? null, (cfg as Record<string, unknown>).startersEnabled ?? null, (cfg as Record<string, unknown>).visibility ?? null],
+          `INSERT INTO website_configs (bot_id, tenant_id, display_name, welcome_message, brand_color, tone, instructions, placement, starters_enabled, visibility, challenge_required, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+           ON CONFLICT (bot_id) DO UPDATE SET display_name = $3, welcome_message = $4, brand_color = $5, tone = $6, instructions = $7, placement = $8, starters_enabled = $9, visibility = $10, challenge_required = $11, updated_at = now()`,
+          [botId, tenantId, (cfg as Record<string, unknown>).displayName ?? null, (cfg as Record<string, unknown>).welcomeMessage ?? null, (cfg as Record<string, unknown>).brandColor ?? null, (cfg as Record<string, unknown>).tone ?? null, (cfg as Record<string, unknown>).instructions ?? null, (cfg as Record<string, unknown>).placement ?? null, (cfg as Record<string, unknown>).startersEnabled ?? null, (cfg as Record<string, unknown>).visibility ?? null, (cfg as Record<string, unknown>).challengeRequired ?? null],
         );
       });
     } catch (err) {

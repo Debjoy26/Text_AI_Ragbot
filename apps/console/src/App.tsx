@@ -575,7 +575,7 @@ function BrandingPanel({ api, botId, run }: {
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [wmEnabled, setWmEnabled] = useState<boolean | null>(null);
-  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true });
+  const [draft, setDraft] = useState({ displayName: "", welcomeMessage: "", brandColor: "", tone: "", instructions: "", placement: "bottom-right", startersEnabled: true, visibility: true, challengeRequired: false });
   const [cfgLoaded, setCfgLoaded] = useState(false);
   async function refresh() {
     if (!api || !botId) return;
@@ -595,6 +595,7 @@ function BrandingPanel({ api, botId, run }: {
         placement: (a.placement as string) ?? "bottom-right",
         startersEnabled: (a.startersEnabled as boolean | null) ?? true,
         visibility: (a.visibility as boolean | null) ?? true,
+        challengeRequired: (a.challengeRequired as boolean | null) ?? false,
       });
       setCfgLoaded(true);
     }
@@ -616,6 +617,8 @@ function BrandingPanel({ api, botId, run }: {
             <label>Instructions (private, guides answers)<br /><textarea value={draft.instructions} onChange={(e) => setDraft({ ...draft, instructions: e.target.value })} rows={3} cols={60} /></label><br /><br />
             <label><input type="checkbox" checked={draft.startersEnabled} onChange={(e) => setDraft({ ...draft, startersEnabled: e.target.checked })} /> Show conversation starters</label><br /><br />
             <label><input type="checkbox" checked={draft.visibility} onChange={(e) => setDraft({ ...draft, visibility: e.target.checked })} /> Widget visible</label><br /><br />
+            <label><input type="checkbox" checked={draft.challengeRequired} onChange={(e) => setDraft({ ...draft, challengeRequired: e.target.checked })} /> Require Turnstile bot check for sessions</label><br />
+            <p style={{ color: "#64748b", fontSize: 12 }}>Off by default (origin + rate limits apply). Turn on only for bots under abuse — the client site must then pass a Turnstile token, and TURNSTILE_SECRET must be set on the api service.</p>
             <button disabled={!api} onClick={() => run("botcfg-save", () => api!.setBotConfig(botId, {
               displayName: draft.displayName || null,
               welcomeMessage: draft.welcomeMessage || null,
@@ -625,6 +628,7 @@ function BrandingPanel({ api, botId, run }: {
               placement: draft.placement,
               startersEnabled: draft.startersEnabled,
               visibility: draft.visibility,
+              challengeRequired: draft.challengeRequired,
             })).then(() => refresh())}>Save appearance for this bot</button>
           </>
         )}

@@ -27,9 +27,10 @@ describe("migrate runner", () => {
       "009_bot_config.sql",
       "010_global_appearance.sql",
       "011_global_flags.sql",
+      "012_bot_challenge.sql",
     ]);
-    expect(seen.filter((s) => s === "BEGIN").length).toBe(11);
-    expect(seen.filter((s) => s === "COMMIT").length).toBe(11);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(12);
+    expect(seen.filter((s) => s === "COMMIT").length).toBe(12);
   });
 
   it("skips already-applied files so re-runs are no-ops", async () => {
@@ -44,8 +45,8 @@ describe("migrate runner", () => {
       }),
     };
     const applied = await migrate(db, dir);
-    expect(applied).toEqual(["003_knowledge.sql", "004_persistence.sql", "005_indexes.sql", "006_bots_pk.sql", "007_tenant_keys.sql", "008_bot_contact.sql", "009_bot_config.sql", "010_global_appearance.sql", "011_global_flags.sql"]);
-    expect(seen.filter((s) => s === "BEGIN").length).toBe(9);
+    expect(applied).toEqual(["003_knowledge.sql", "004_persistence.sql", "005_indexes.sql", "006_bots_pk.sql", "007_tenant_keys.sql", "008_bot_contact.sql", "009_bot_config.sql", "010_global_appearance.sql", "011_global_flags.sql", "012_bot_challenge.sql"]);
+    expect(seen.filter((s) => s === "BEGIN").length).toBe(10);
   });
 
   it("refuses path-traversal filenames", async () => {
