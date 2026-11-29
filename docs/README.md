@@ -39,7 +39,7 @@ TypeScript `strict` everywhere, pnpm workspaces + frozen lockfile, `.nvmrc` + `e
 
 ## Local / staging / production parity
 
-One stack everywhere. Local mocks behind interfaces only (deterministic fake Gemini default — no paid calls locally/CI; local email sink; local FS adapter; no-op CDN purge; Turnstile test keys). Real providers in staging/production only, paid calls only with approval. Same commands: `install / build / test / migrate / start`. Windows-native operator (PowerShell; WSL2 not required, hosted runs Linux). No Docker in deployment; local Docker only if a chosen tool requires it (none at MVP — text-PDF-only, no OCR).
+One stack everywhere. Local mocks behind interfaces only (deterministic fake Gemini default — no paid calls locally/CI, even with keys present unless `LLM_PROVIDER=gemini`; local email sink; local FS adapter; no-op CDN purge; Turnstile test keys, per-bot gate off by default). Real providers in staging/production only, paid calls only with approval (live Gemini additionally requires `LLM_PROVIDER=gemini` + a re-ingest, since fake and real embeddings live in different vector spaces). Same commands: `install / build / test / migrate / start`. Windows-native operator (PowerShell; WSL2 not required, hosted runs Linux). No Docker in deployment; local Docker only if a chosen tool requires it (none at MVP — text-PDF-only, no OCR).
 
 Known parity gaps tested in staging: CDN cache/purge, WAF + Access, cross-domain Origin/CORS, SSE through proxies, platform connection limits, **DB pooling incl. pg-boss**, cold-start, **Google redirect URLs per env**, **email SPF/DKIM/DMARC**, **100-tenant SSE/PG/queue load check**.
 

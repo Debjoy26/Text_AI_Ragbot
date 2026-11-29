@@ -1,6 +1,6 @@
 # Coverage Matrix — every practice in the audit, status + evidence
 
-**Legend:** Done (implemented + tested) · Partial (implemented with a staging tail, or by-design subset) · Open (staging/launch-gated) · N/A (deliberately not applicable, with reason). Evidence paths are relative to repo root. Re-checked 27 Nov 2026; 165 tests green (server 109, db 26, shared 14, widget 12, llm 3, email 1).
+**Legend:** Done (implemented + tested) · Partial (implemented with a staging tail, or by-design subset) · Open (staging/launch-gated) · N/A (deliberately not applicable, with reason). Evidence paths are relative to repo root. Re-checked 29 Nov 2026; 214 tests green (server 136, llm 17, widget 15, db 31, shared 14, email 1).
 
 ## Identity, auth, sessions
 
@@ -17,7 +17,7 @@
 | Password reset flows | N/A | No passwords exist anywhere (grep-verified); nothing to reset |
 | Mass assignment | Done | Explicit field picking + Zod; `onboarding.test.ts` proves extra `status/tenantId/role` fields are ignored |
 | IDOR | Done | Same mechanism as tenant isolation: server-derived IDs, cross-tenant suite blocks direct-object swaps |
-| Brute-force protection | Partial | 60/120-per-min IP limits + per-tenant budgets + Turnstile (staging); no login lockout needed (no passwords) |
+| Brute-force protection | Partial | 60/120-per-min IP limits + per-tenant budgets + per-bot Turnstile gate (default off; provider enables per attacked bot, fails closed both ways); no login lockout needed (no passwords) |
 | Secret rotation | Partial | Runbook procedure exists; dual-run automation deferred to staging ops |
 | Hashing / salting | N/A + Done | No passwords to hash; session/status tokens use HMAC-SHA256 (verified signatures, timing-safe compare) |
 | Encryption at rest / in transit | Open | Supabase TLS + at-rest encryption and Cloudflare TLS terminate at staging; verify fingerprints in `STAGING_CHECKLIST.md` before launch |
@@ -61,7 +61,7 @@
 
 | Item | Status | Evidence / next |
 |---|---|---|
-| Health checks | Done | `/health` (cheap) + `/ready` (DB path in pg mode) + `x-ragbot-version` fleet header (tested) |
+| Health checks | Done | `/health` (cheap) + `/ready` (DB path in pg mode) + `x-ragbot-version` fleet header (tested); boot logs the active LLM path (`fake` vs `gemini-live`) + backend |
 | Graceful shutdown | Done | SIGTERM/SIGINT drain pool + server + jobs (tested paths; staging rehearses) |
 | Structured logging | Done | JSON-line `log()` (ts/level/msg/fields) used by worker + jobs (tested) |
 | Timestamp logs | Done | UTC ISO-8601 everywhere (`monthKey`, audit, logs) |
@@ -70,7 +70,7 @@
 | Time zones | Done | UTC everywhere; Windows-native + Linux-hosted parity rules (`AGENTS.md`) |
 | Character encoding | Done | UTF-8 end to end; `\r\n` normalization; `TextDecoder` on fetch; unicode covered in chunking tests |
 | Concurrency / async-await | Done | Single-threaded atomic sections + PG row-atomic upserts; no floating promises (`void` + catch); breaker serializes provider pressure |
-| Database migrations | Done | Ordered, transactional, skip-if-applied, traversal-guarded runner + real CLI (tested; live run done: 001–004) |
+| Database migrations | Done | Ordered, transactional, skip-if-applied, traversal-guarded runner + real CLI (tested; migrations through `012_bot_challenge.sql`, live runs recorded in `STAGING_CHECKLIST.md`) |
 | Database indexing | Done | HNSW + tenant/document + FK-side + audit + pending-outbox indexes (`003`, `005`) |
 | Database normalization | Done | Normalized schema; JSONB only for limits/faqs/citations (documented in `DATA_MODEL.md`) |
 | Debug mode off | Done | Generic errors, logger off, prod guards refuse dev secrets + test auth (tested) |
@@ -79,7 +79,7 @@
 
 | Item | Status | Evidence / next |
 |---|---|---|
-| Automated testing | Done | 165 tests; `lint/build/typecheck/test` one command; CI workflow (`.github/workflows/ci.yml`) runs secret-scan + lint + typecheck + build + test + advisory audit on every push/PR, e2e vs staging on main, production gate with required reviewers |
+| Automated testing | Done | 214 tests; `lint/build/typecheck/test` one command (root `pnpm test` auto-builds first via `pretest`, so the server never tests a stale `dist`); CI workflow (`.github/workflows/ci.yml`) runs secret-scan + lint + typecheck + build + test + advisory audit on every push/PR, e2e vs staging on main, production gate with required reviewers |
 | Unit vs integration vs e2e | Done | Unit + Fastify-integration green; Playwright e2e written and PASS vs staging (1 passed, 8.1s) |
 | Load testing | Partial | See Resilience |
 | Debugging | Done | Vitest + structured logs + 30 s per-package timeout for app-booting suites |
@@ -91,4 +91,4 @@
 | Data privacy | Done | Minimization, PII redaction, grant-gated provider access, pseudonymized retention |
 | Accessibility | Partial | Widget: 7 states, aria-live, focus, Esc, reduced-motion (happy-dom tested); portals need axe pass at staging |
 | Mobile responsiveness | Partial | Widget fluid (`min(360px, 100vw-40px)`); portals are desktop-first forms — responsive pass tracked for staging |
-| Secret scanning | Done | `pnpm secret-scan` + CI gitleaks gate; history clean; negative-control tested |
+| Secret scanning | Done | `pnpm secret-scan` (skips git-ignored local `.env*`) + CI pinned-OSS-binary gitleaks with repo `.gitleaks.toml` (test-fixture `generic-api-key` noise allowlisted by path only); history clean; negative-control tested |

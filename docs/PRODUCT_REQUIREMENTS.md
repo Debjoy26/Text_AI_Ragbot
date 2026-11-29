@@ -38,7 +38,7 @@ One record/bot: plan, status, start/end, limits (msgs/tokens/spend), optional pa
 
 ## 6. Widget behavior (§§10–12) — detail in [WIDGET_SPEC.md](WIDGET_SPEC.md)
 
-Install snippet (versioned bundle + public ID, no secrets) · Shadow-DOM isolation (Accepted; iframe only if strict isolation proven needed) · states: loading/ready/error/offline/minimized/expanded/service-unavailable · WCAG 2.1 AA target · versioned immutable paths + movable channel (`/v1/widget.js`) + rollback via channel repoint · removing snippet removes bot immediately · privacy: bundle+manifest fetch exposes visitor IP to CDN; Turnstile is a subprocessor; specify pre-engagement vs post-engagement loads + notice text.
+Install snippet (versioned bundle + public ID, no secrets) · Shadow-DOM isolation (Accepted; iframe only if strict isolation proven needed) · states: loading/ready/error/offline/minimized/expanded/service-unavailable · WCAG 2.1 AA target · versioned immutable paths + movable channel (`/v1/widget.js`) + rollback via channel repoint · removing snippet removes bot immediately · privacy: bundle+manifest fetch exposes visitor IP to CDN; Turnstile is a subprocessor (only engaged where the provider enabled the per-bot bot check); specify pre-engagement vs post-engagement loads + notice text.
 
 Local FAQ cache: init loads versioned signed manifest (public content only) → deterministic matcher → confident hit answers with **no chat/token/LLM call**; else token + SSE API path. Every cached answer requires fresh valid **short-lived status token/endpoint** (≤15 min staleness — Accepted); fail closed past expiry; tombstone + purge on suspend/expire/revoke; residual stale-tab window stated honestly.
 

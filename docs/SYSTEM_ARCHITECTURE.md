@@ -26,15 +26,15 @@ Envs: local (Windows-native PowerShell + native PG or hosted dev project) · sta
 | `apps/portal` / `apps/console` | Vite+React+TS SPAs, static | Render static ×2 (or Pages, $0) | No service-role keys in browser; console behind Access |
 | `packages/shared` | Types + Zod + manifest format | — | Single contract source |
 | `packages/db` | Plain SQL migrations, one runner | Supabase PG + pgvector `vector(768)` HNSW | Applied same way all envs; no dashboard DDL |
-| `packages/llm` | Google Gen AI SDK behind `generate/embed/moderate` | server only | Fake deterministic provider default locally/CI |
+| `packages/llm` | `generate` / `embed` / `moderate` interface: `FakeLlmProvider` default (zero paid calls) + `GeminiLlmProvider` (plain REST, system instruction, 512-token cap, batched embeddings with task types + 768 dims), selected per request by `llmForTenant()` (fake unless `LLM_PROVIDER=gemini` + resolvable key; 503 otherwise). Boot logs the active path. | server only |
 | Jobs | pg-boss (Postgres, no Redis) on **session `:5432`** | Render worker | Transaction `:6543`/dedicated pooler forbidden for boss (LISTEN/NOTIFY loss) |
 | Email | Brevo SMTP/API | — | 300/day free; SPF/DKIM/DMARC per runbook |
-| Challenge | Turnstile (invisible) | Cloudflare | Test keys locally; subprocessor disclosed |
+| Challenge | Turnstile (invisible), per-bot opt-in (default off) | Cloudflare | Test keys locally; enforced only when the bot's `challengeRequired` is on; subprocessor disclosed |
 
 ## 3. Data flow (chat)
 
 1. Widget loads manifest + status → matcher.
-2. Hit → local approved answer (no token/LLM). Miss/low-confidence/conversational → Turnstile → short-lived session token (bot+origin-bound) → SSE POST with Origin/Referer checks → budget/rate checks → tenant-scoped vector search (`tenant_id` filter → HNSW) → Gemini `generate` with grounded prompt (history ends with user turn — server enforces) → citation check → stream → log (PII-minimized) → unanswered queue.
+2. Hit → local approved answer (no token/LLM). Miss/low-confidence/conversational → per-bot Turnstile check if enabled → short-lived session token (bot+origin-bound) → SSE POST with Origin/Referer checks → budget/rate checks → tenant-scoped vector search (`tenant_id` filter → HNSW) → Gemini `generate` with grounded prompt (history ends with user turn — server enforces; live only when `LLM_PROVIDER=gemini`, else deterministic fake) → citation check → stream → log (PII-minimized) → unanswered queue.
 
 ## 4. Security boundaries (see SECURITY_AND_PRIVACY)
 

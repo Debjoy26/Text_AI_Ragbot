@@ -6,6 +6,7 @@
 
 ```html
 <script src="https://cdn.<domain>/v1/widget.js" data-bot="BOT_PUBLIC_ID" defer></script>
+<!-- production bot-check only: <script ... data-bot="BOT_PUBLIC_ID" data-challenge="TURNSTILE_TOKEN"> injected after solving (portal Install Step 2b) -->
 ```
 
 Versioned immutable: `/v1.2.3/widget.js` (1-yr immutable). Movable channel `/v1/widget.js` → latest vetted (short cache + purge on release). Install instructions issued post-approval only. Removing snippet removes bot immediately. No secrets/keys/prompts/private data in bundle. Size budget set at implementation (target ≤80 KB gzip, Status: Open). Browser support + CSP + cross-origin documented in portal install guide.
@@ -21,7 +22,7 @@ loading → ready ⇄ expanded/minimized; error (retry), offline (queue nothing,
 ## 4. Manifest + matcher (Path B local answers)
 
 - `GET https://cdn.<domain>/m/<BOT_ID>/manifest.<ver>.json` — `{version, published_at, faqs: [{id, q, a, contact?}], signature}` — public approved content only, long cache (immutable per version).
-- Deterministic matcher default (normalized token-overlap/Jaccard + threshold, Status: Proposed; alternatives — tiny WASM embedding, backend classify — deferred). Thresholds + max entries + refresh recorded here at implementation; never cache unreviewed model output.
+- Deterministic matcher default (normalized token-overlap/Jaccard + threshold, Status: Proposed; alternatives — tiny WASM embedding, backend classify — deferred). Thresholds + max entries + refresh recorded here at implementation; never cache unreviewed model output. Session creation is per-bot gated: no Turnstile unless the provider enabled `challengeRequired` for that bot (`403 challenge_required` / `503 challenge_unconfigured` when enforced); per-bot enforcement means no per-client dashboard work.
 - Confident hit ⇒ render locally, **no `/v/chat`, no token, no LLM**. Else token + SSE path.
 - Manifest unloadable ⇒ safe fallback to API path (never block chat); API path itself still status-gated.
 
@@ -49,4 +50,4 @@ Pre-engagement loads (bundle + manifest) expose visitor IP to CDN — notice: "L
 
 - Bundle: `apps/widget` esbuild IIFE `dist/widget.js` (69.9 KB minified, no runtime deps). Snippet: `<script src="…/widget.js" data-bot data-cdn data-api data-challenge>`. Versioned immutable paths + channel repoint land with static hosting (staging).
 - UI: Shadow-DOM `createWidgetUI` — all 7 states, aria-live answers, labelled controls, Esc minimize, visible focus, reduced-motion. API client validates manifest/status via shared Zod schemas. `online`/`offline` events post honest notices (cached answers may be stale offline; status refreshes on reconnect).
-- Matcher 0.55 / ambiguity 0.08; status recheck every 15 min (`STATUS_TTL_SECONDS`); local answers render contact card when present; Turnstile: test token locally, `window.turnstile` wiring + notice text at staging.
+- Matcher 0.55 / ambiguity 0.08; status recheck every 15 min (`STATUS_TTL_SECONDS`); local answers render contact card when present; Turnstile: test token locally (per-bot gate off by default), dynamic-challenge snippet + named session/user errors (`challenge_required`, `challenge_unconfigured`, `not_found`) when enforced.

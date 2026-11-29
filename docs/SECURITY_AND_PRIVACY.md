@@ -23,7 +23,7 @@ Both layers (Accepted, Gate 2): app predicates (server-derived `tenant_id`, fail
 
 ## 3. Abuse controls (§11)
 
-Per-bot origins (**exact hostname match** — substring matching was removed: `evilexample.com` never matches `example.com`; non-browser spoofing still honestly documented as weak), public manifest is fetchable by ID (acceptable: public content only), per-tenant + per-IP/session budgets (msgs, in/out tokens, monthly spend), rate limits (10k-key bounded, `retry-after`), Turnstile (recommended over none — unlimited challenges free; test keys only locally), anomaly alerts + auto-throttle, per-bot kill switch, **global stop-LLM switch**, short-lived session tokens (30 s clock-skew leeway), per-env Gemini keys with spend caps + rotation. Retried chats replay via `idempotencyKey` without double-spending budgets.
+Per-bot origins (**exact hostname match** — substring matching was removed: `evilexample.com` never matches `example.com`; non-browser spoofing still honestly documented as weak), public manifest is fetchable by ID (acceptable: public content only), per-tenant + per-IP/session budgets (msgs, in/out tokens, monthly spend), rate limits (10k-key bounded, `retry-after`), Turnstile bot check **per-bot opt-in** (default off — no challenge issued or verified unless the provider enabled it for that bot; unlimited challenges free; test keys only locally), anomaly alerts + auto-throttle, per-bot kill switch, **global stop-LLM switch** (durable in PG, survives rebuilds), short-lived session tokens (30 s clock-skew leeway), per-env Gemini keys with spend caps + rotation. Retried chats replay via `idempotencyKey` without double-spending budgets.
 
 ## 4. Privacy & compliance (no legal conclusions — flag for counsel)
 

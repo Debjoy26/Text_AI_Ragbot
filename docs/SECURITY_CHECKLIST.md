@@ -6,7 +6,7 @@
 
 - No live secret in source, docs, tests, or `dist/`. Grep for key/secret/password/token patterns returns only: dev-default placeholders in `.env.example`, `test-*` tokens in tests/docs, and the word "token" in code identifiers.
 - All secrets arrive via environment (`SESSION_POOLER_URL`, `DATABASE_URL`, `GEMINI_API_KEY`, `SESSION_SECRET`, `MANIFEST_SECRET`) and are validated (never logged) at startup in `apps/server/src/env.ts`.
-- Local dev runs entirely on fakes/sinks: fake Gemini provider (`packages/llm`), memory email sink, no-op CDN purge, Turnstile test keys.
+- Local dev runs entirely on fakes/sinks: fake Gemini provider (`packages/llm`, default even with keys present unless `LLM_PROVIDER=gemini`), memory email sink, no-op CDN purge, Turnstile test keys (bot check is per-bot opt-in, off by default).
 - **Residual:** `.env.example` ships dev-default secrets (`p3-dev-*`) — harmless *iff* staging/prod overrides them. Enforced: `loadEnv` **refuses to boot in production** with dev defaults or secrets < 32 chars (tested in `hardening.test.ts`).
 
 ## 2. Environment variables checked — Pass
@@ -17,7 +17,7 @@
 ## 3. Admin routes protected — Pass in code (staging-verify pending)
 
 - Every provider route (`/p/*`) requires the provider bearer; every wrong/missing credential is 401-tested (`onboarding.test.ts`, `hardening.test.ts`, `access.test.ts`).
-- **Test tokens can never work in production:** `NODE_ENV=production` refuses `test-client:*`, `test-provider`, and test Turnstile challenges outright (`auth.ts`, `session.ts`, tested).
+- **Test tokens can never work in production:** `NODE_ENV=production` refuses `test-client:*`, `test-provider`, and test Turnstile challenges outright (`auth.ts`, `session.ts`, tested). Turnstile itself is per-bot opt-in (`challengeRequired`, default off): no challenge is issued or verified unless the provider enabled it for that bot; enabling without server-side `TURNSTILE_SECRET` fails closed (`503`).
 - **Implemented 27 Nov 2026:** Google-JWT verification (clients, `auth.ts:authenticateClient`), Cloudflare Access JWT verification (console, `auth.ts:authenticateProvider` — RS256 via team certs, aud/iss/expiry/allowlist checks, accepts the `cf-access-jwt-assertion` origin header or a Bearer JWT), and **Google staff login for the console** (`PROVIDER_GOOGLE_ALLOWLIST` — staff Gmails verified via Google JWT; portal client identities rejected with 403 by design; `provider-google.test.ts` green). Missing config fails closed everywhere. **Open (staging gate):** verify against the real Access application (if used) + real Google client ID + staff allowlist values. **Open (staging gate):** verify against the real Access application + allowlist and the real Google client ID; the code is structured for it (single `auth.ts` boundary). Do not launch without it.
 
 ## 4. Authentication proper — Pass in code (staging-verify pending)
@@ -88,7 +88,7 @@
 
 ## 17. Git history leak scan — Pass
 
-- `git log`: leak-pattern scan (`BEGIN PRIVATE KEY`, `AKIA…`, `ghp_…`, `sk-live`, embedded DB URLs with credentials) over the committed tree re-run 27 Nov 2026 (`pnpm secret-scan` clean): **zero matches**. `.env.example` (templates only, incl. new `ACCESS_*` names) is intentionally committed; real secrets never entered the repo.
+- `git log`: leak-pattern scan (`BEGIN PRIVATE KEY`, `AKIA…`, `ghp_…`, `sk-live`, embedded DB URLs with credentials) over the committed tree (`pnpm secret-scan` clean) **plus** CI gitleaks (`secret-scan.yml`, pinned OSS binary + repo `.gitleaks.toml`; test-fixture false positives allowlisted by path for `generic-api-key` only): **zero matches**. `.env.example` (templates only, incl. new `ACCESS_*` names) is intentionally committed; local `.env*` files hold real secrets by design, are git-ignored, and are skipped by the local scan (CI scans the committed tree). Real secrets never entered the repo.
 - Going forward: never paste secrets in chat/issues; secret scanning stays a CI + per-change duty (see `TESTING_STRATEGY.md` — add the scanner when CI is created at staging).
 
 ## 18. Full audit result
