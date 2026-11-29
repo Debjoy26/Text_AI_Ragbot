@@ -776,6 +776,12 @@ function InstallTab({ api, apiBase, botId }: { api: ReturnType<typeof createClie
         <p>Paste the snippet just before the closing <code>&lt;/body&gt;</code> tag of each page where the chat bubble should appear. No build step, no plugin to install — a plain <code>&lt;script&gt;</code> tag is the whole integration. It works on any site builder that allows custom HTML.</p>
       </Card>
       <Card>
+        <h3 style={{ marginTop: 0 }}>Step 2b — real bot check (production only, optional for testing)</h3>
+        <p style={{ color: "#64748b", fontSize: 13 }}>The snippet above uses a test handshake, which is fine for trying things out. For production, solve a Cloudflare Turnstile challenge on your page first and hand its token to the widget — the snippet is generated without it because the token is fresh per visitor and can't be baked in.</p>
+        <pre style={{ background: "#0f172a", color: "#e2e8f0", padding: 12, borderRadius: 8, overflowX: "auto" }}>{`<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>\n<div class="cf-turnstile" data-sitekey="YOUR_TURNSTILE_SITE_KEY" data-callback="onTurnstile" data-size="invisible"></div>\n<script>\n  function onTurnstile(token) {\n    var s = document.createElement("script");\n    s.src = "${cdn}/v1/widget.js";\n    s.dataset.bot = "${publicId || "YOUR_PUBLIC_WIDGET_ID"}";\n    s.dataset.api = "${apiBase}";\n    s.dataset.challenge = token;\n    document.body.appendChild(s);\n  }\n</script>`}</pre>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Skip this card entirely until launch — without it, the widget still works in staging mode.</p>
+      </Card>
+      <Card>
         <h3 style={{ marginTop: 0 }}>Step 3 — verify it answers</h3>
         <ol style={{ margin: 0, paddingLeft: 20 }}>
           <li>Open your page — the chat bubble appears bottom-right.</li>
