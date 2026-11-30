@@ -84,6 +84,36 @@ describe("fake llm provider", () => {
     await expect(llm.generate({ history: [{ role: "assistant", content: "x" }] })).rejects.toThrow(/user turn/);
   });
 
+  it("formats the pinned Gemini Embedding 2 requests for queries and documents", async () => {
+    const batches: unknown[] = [];
+    const values = Array<number>(EMBEDDING_DIMENSIONS).fill(0.1);
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      batches.push(JSON.parse(String(init?.body)) as unknown);
+      return Response.json({ embeddings: [{ values }] });
+    };
+    const llm = new GeminiLlmProvider("k", { fetchImpl });
+
+    await expect(llm.embed({ texts: ["How long do returns take?"], taskType: "RETRIEVAL_QUERY" })).resolves.toEqual([values]);
+    await expect(llm.embed({ texts: ["Returns are accepted within 30 days."], taskType: "RETRIEVAL_DOCUMENT" })).resolves.toEqual([values]);
+
+    expect(batches).toEqual([
+      {
+        requests: [{
+          model: "models/gemini-embedding-2",
+          content: { parts: [{ text: "task: question answering | query: How long do returns take?" }] },
+          outputDimensionality: EMBEDDING_DIMENSIONS,
+        }],
+      },
+      {
+        requests: [{
+          model: "models/gemini-embedding-2",
+          content: { parts: [{ text: "title: none | text: Returns are accepted within 30 days." }] },
+          outputDimensionality: EMBEDDING_DIMENSIONS,
+        }],
+      },
+    ]);
+  });
+
   it("live Gemini provider surfaces HTTP and API errors instead of hallucinating", async () => {
     const httpFail = (async () => new Response("nope", { status: 500 })) as unknown as typeof fetch;
     await expect(new GeminiLlmProvider("k", { fetchImpl: httpFail }).generate({ history: [{ role: "user", content: "hi" }] })).rejects.toThrow(/generate failed: 500/);

@@ -3,6 +3,9 @@
 export interface GenerateInput {
   history: { role: "user" | "assistant" | "system"; content: string }[];
   model?: string;
+  maxOutputTokens?: number;
+  responseMimeType?: "application/json";
+  signal?: AbortSignal;
 }
 
 export interface EmbedInput {
@@ -375,7 +378,7 @@ export function extractQuestionTopic(text: string): string | null {
 }
 
 /** True when a lone snippet is an overview-style blob rather than a specific answer. */
-function isShallowSnippet(snippet: string, topic: string, knowledgeText: string): boolean {
+export function isShallowSnippet(snippet: string, topic: string, knowledgeText: string): boolean {
   const siteTopics = extractKeyTopics(knowledgeText, 5).map((t) => t.toLowerCase());
   if (siteTopics.length < 3) return false;
   const slow = snippet.toLowerCase();
@@ -573,8 +576,13 @@ export class GeminiLlmProvider implements LlmProvider {
         body: JSON.stringify({
           ...(systemTexts.length ? { systemInstruction: { parts: [{ text: systemTexts.join("\n\n") }] } } : {}),
           contents,
-          generationConfig: { temperature: 0.2, maxOutputTokens: this.opts.maxOutputTokens ?? 512 },
+          generationConfig: {
+            temperature: 0.2,
+            maxOutputTokens: input.maxOutputTokens ?? this.opts.maxOutputTokens ?? 512,
+            responseMimeType: input.responseMimeType,
+          },
         }),
+        signal: input.signal,
       },
     );
     if (!res.ok) throw new Error(`generate failed: ${res.status}`);
@@ -592,16 +600,20 @@ export class GeminiLlmProvider implements LlmProvider {
   async embed(input: EmbedInput): Promise<number[][]> {
     const dims = input.dimensions ?? EMBEDDING_DIMENSIONS;
     const taskType = input.taskType ?? "RETRIEVAL_QUERY";
+    const model = this.embeddingModel;
+    // Gemini Embedding 2 takes retrieval instructions in the text itself.
+    const usesTextTask = model === EMBEDDING_MODEL;
+    const taskPrefix = taskType === "RETRIEVAL_DOCUMENT" ? "title: none | text: " : "task: question answering | query: ";
     const res = await this.fetchImpl(
-      `https://generativelanguage.googleapis.com/v1beta/models/${this.embeddingModel}:batchEmbedContents?key=${encodeURIComponent(this.apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents?key=${encodeURIComponent(this.apiKey)}`,
       {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           requests: input.texts.map((text) => ({
-            model: `models/${this.embeddingModel}`,
-            content: { parts: [{ text }] },
-            taskType,
+            model: `models/${model}`,
+            content: { parts: [{ text: usesTextTask ? taskPrefix + text : text }] },
+            ...(usesTextTask ? {} : { taskType }),
             outputDimensionality: dims,
           })),
         }),

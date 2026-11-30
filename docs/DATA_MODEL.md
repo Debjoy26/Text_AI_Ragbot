@@ -31,3 +31,9 @@ Foundations (001): `tenants`, `bots` (`public_widget_id`, status), `audit_log` (
 ## Nullability rule
 
 Any nullable profile/config field must render, validate, and pass approval-flow tests when null. First candidates to require later: `organization.name`, `billing_contact.email`, `bot.name/greeting/languages`. Schema designed so requiring them is a constraint change, not a rewrite (Status: Proposed).
+
+## 30 Nov 2026 working-tree update
+
+The repository contains migrations `001–012`. Those numbers describe the files in the repo. Use the hosted migration ledger to establish what has been applied in a specific environment. [Migration file map](FILEMAP.md) · [Staging checklist](STAGING_CHECKLIST.md)
+
+P29 stores page and heading context in the existing chunk text for new HTML ingests, while retaining 768-dimensional embeddings. P30 verifies against retrieved passages and returns existing source IDs as citations. The local changes add no migration. Proposed voice settings and aggregate usage, connector configuration, expiring proposals, execution state, and receipts are conceptual. Their persistence, retention, and tenant policies require review before schema work. [Future scope](FUTURE_RAGBOT_SCOPE.md)

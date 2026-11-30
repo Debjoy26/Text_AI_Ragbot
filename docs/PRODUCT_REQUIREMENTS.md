@@ -57,3 +57,9 @@ Configurable deterministic rules first; server-side AI classification only if ne
 ## 9. Out of MVP (deferred)
 
 CMS wrappers (e.g. WordPress plugin), preview mode, email/password auth, grace period, PITR (until ~100 tenants), error tracker (logs first), OCR/scanned PDFs, automated domain verification, self-service signup.
+
+## 30 Nov 2026 scope update
+
+The product remains a site-independent text widget and serves each bot from its approved knowledge. The working tree adds contextual chunking, hybrid retrieval, and live-draft evidence checks. The earlier text-PDF requirement describes the original MVP. The implementation now has a configured OCR path for scanned PDFs. [Implemented features](IMPLEMENTED_FEATURES.md)
+
+The proposed next release scope starts with dictation, spoken replies, and a dedicated Voice Conversation mode. A later phase pilots bounded agentic retrieval, then site-enabled support tickets with visitor confirmation. Each capability is scoped per bot. Provider requirements and acceptance criteria are in the [future scope plan](FUTURE_RAGBOT_SCOPE.md).

@@ -1,5 +1,5 @@
 import { loadEnv } from "./env.js";
-import { log } from "./logger.js";
+import { log } from "./runtime/logger.js";
 
 /**
  * Background worker entry (second process of the same image).

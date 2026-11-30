@@ -26,7 +26,7 @@ Envs: local (Windows-native PowerShell + native PG or hosted dev project) · sta
 | `apps/portal` / `apps/console` | Vite+React+TS SPAs, static | Render static ×2 (or Pages, $0) | No service-role keys in browser; console behind Access |
 | `packages/shared` | Types + Zod + manifest format | — | Single contract source |
 | `packages/db` | Plain SQL migrations, one runner | Supabase PG + pgvector `vector(768)` HNSW | Applied same way all envs; no dashboard DDL |
-| `packages/llm` | `generate` / `embed` / `moderate` interface: `FakeLlmProvider` default (zero paid calls) + `GeminiLlmProvider` (plain REST, system instruction, 512-token cap, batched embeddings with task types + 768 dims), selected per request by `llmForTenant()` (fake unless `LLM_PROVIDER=gemini` + resolvable key; 503 otherwise). Boot logs the active path. | server only |
+| `packages/llm` | `generate` / `embed` / `moderate` interface: `FakeLlmProvider` default (zero paid calls) + `GeminiLlmProvider` (plain REST, system instruction, 512-token cap, batched 768-dimensional embeddings with query and document instructions in the input text), selected per request by `llmForTenant()` (fake unless `LLM_PROVIDER=gemini` + resolvable key; 503 otherwise). Boot logs the active path. | server only |
 | Jobs | pg-boss (Postgres, no Redis) on **session `:5432`** | Render worker | Transaction `:6543`/dedicated pooler forbidden for boss (LISTEN/NOTIFY loss) |
 | Email | Brevo SMTP/API | — | 300/day free; SPF/DKIM/DMARC per runbook |
 | Challenge | Turnstile (invisible), per-bot opt-in (default off) | Cloudflare | Test keys locally; enforced only when the bot's `challengeRequired` is on; subprocessor disclosed |
@@ -34,7 +34,7 @@ Envs: local (Windows-native PowerShell + native PG or hosted dev project) · sta
 ## 3. Data flow (chat)
 
 1. Widget loads manifest + status → matcher.
-2. Hit → local approved answer (no token/LLM). Miss/low-confidence/conversational → per-bot Turnstile check if enabled → short-lived session token (bot+origin-bound) → SSE POST with Origin/Referer checks → budget/rate checks → tenant-scoped vector search (`tenant_id` filter → HNSW) → Gemini `generate` with grounded prompt (history ends with user turn — server enforces; live only when `LLM_PROVIDER=gemini`, else deterministic fake) → citation check → stream → log (PII-minimized) → unanswered queue.
+2. Hit → local approved answer (no token/LLM). Miss/low-confidence/conversational → per-bot Turnstile check if enabled → short-lived session token (bot+origin-bound) → SSE POST with Origin/Referer checks → budget/rate checks → tenant- and bot-scoped hybrid retrieval over active chunks (vector similarity and BM25 merged by reciprocal rank fusion) → Gemini `generate` with grounded prompt (history ends with user turn — server enforces; live only when `LLM_PROVIDER=gemini`, else deterministic fake) → citation check → stream → log (PII-minimized) → unanswered queue.
 
 ## 4. Security boundaries (see SECURITY_AND_PRIVACY)
 
@@ -66,3 +66,11 @@ Stale tab ≤15 min (status re-check + tombstone + purge) · SSE proxy breaks �
 - **Pools:** refuse `:6543` transaction pooler at boot; session pooler with bounded pool + timeouts; graceful shutdown drains pool + server.
 - **Memory bounds:** rate-limiter keys (10k), usage months (36), audit events (10k), unanswered queue (500), idempotency cache (1k/10 min) — PG is authoritative in staging.
 - **Unanswered queue:** no-answer chats are stored (PII-redacted) for client review; never auto-published; tenant-scoped reads.
+
+## 30 Nov 2026 local architecture update
+
+The local RAG path preserves headings and page titles for new HTML ingests. The answer path uses the original question for BM25 and exact identifier ranking, and the context-resolved question for semantic ranking. Both searches use active chunks for the authorized tenant and bot. The server merges the results before building the grounding prompt.
+
+For a successful live Gemini draft, a second budgeted request identifies supported statements and quotes. The server validates the response shape, statement and passage IDs, quoted passage text, and active sources before JSON or SSE. Failures to verify yield the standard no-answer response. The draft-generation fallback can still return source-text bullets. Replays check the session scope and current citations. [API contract](API_AND_EVENT_CONTRACTS.md)
+
+API startup stays in `apps/server/src/index.ts`; the worker still has its own entrypoint. Backend code is grouped under auth, bots, chat, knowledge, and runtime. The voice proposal adds speech input and output around the same chat path. Agentic retrieval proposes a bounded follow-up query, and visitor actions use a separate server-authorized connector. [File map](FILEMAP.md) · [Future scope](FUTURE_RAGBOT_SCOPE.md)

@@ -14,7 +14,7 @@
     "test": "pnpm -r test",
     "migrate": "pnpm --filter @ragbot/db migrate",
     "backup": "pnpm --filter @ragbot/db backup",
-    "start": "pnpm --filter @ragbot/server start",
+    "start": "node --env-file-if-exists=.env apps/server/dist/index.js",
     "smoke": "node scripts/smoke.mjs",
     "test:e2e": "playwright test",
     "secret-scan": "node scripts/secret-scan.mjs",

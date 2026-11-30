@@ -37,3 +37,7 @@ Free tiers treated as paid where they break §1: Render-free sleep, Supabase-fre
 ## Parity
 
 §3A unchanged on all approaches; B preserves it (Fastify + pg-boss + same PG major/pgvector everywhere; Windows-native local, Linux hosted). Staging gaps named in README; 100-tenant SSE/PG/queue check required pre-release.
+
+## 30 Nov 2026 cost planning update
+
+The amounts above record the dated Gate 2 stack comparison. For P30, include the extra Gemini verification call when budgeting eligible live answers. Track cost per grounded answer along with latency and abstention. For voice, estimate transcription and synthesis separately from chat. For agentic retrieval, meter the bounded extra search and planner call. Treat connector limits and cost as a separate action pilot. Speech providers, help-desk vendor, new unit rates, and processing regions remain open. [Future scope](FUTURE_RAGBOT_SCOPE.md)

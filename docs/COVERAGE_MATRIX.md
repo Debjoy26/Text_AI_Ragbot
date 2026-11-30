@@ -92,3 +92,14 @@
 | Accessibility | Partial | Widget: 7 states, aria-live, focus, Esc, reduced-motion (happy-dom tested); portals need axe pass at staging |
 | Mobile responsiveness | Partial | Widget fluid (`min(360px, 100vw-40px)`); portals are desktop-first forms — responsive pass tracked for staging |
 | Secret scanning | Done | `pnpm secret-scan` (skips git-ignored local `.env*`) + CI pinned-OSS-binary gitleaks with repo `.gitleaks.toml` (test-fixture `generic-api-key` noise allowlisted by path only); history clean; negative-control tested |
+
+## 30 Nov 2026 coverage update
+
+| Practice | Status | Evidence and remaining checks |
+| --- | --- | --- |
+| Contextual and hybrid retrieval | Verified locally | `apps/server/src/knowledge/rag.test.ts` and `matrix.test.ts` cover retrieval or site isolation. Representative staging questions and latency remain open. |
+| Gemini claim verification | Verified locally with stubs and a prior limited live smoke | `apps/server/src/chat/live-llm.test.ts` covers supported claims, usable citations, failure behavior, and replay. Broader live evaluation remains open. |
+| Handover and release entrypoints | Verified locally | Source and tests are grouped by responsibility. Build, typecheck, lint, Vitest, and the Playwright lifecycle passed. |
+| Voice and agentic controls | Proposed | Audio permissions and privacy, read-only retrieval limits, and confirmed external actions are acceptance gates in the [future plan](FUTURE_RAGBOT_SCOPE.md). |
+
+The new local result is 223 Vitest tests plus one local Playwright lifecycle check. Earlier totals above are historical. [Test evidence](TESTING_STRATEGY.md#current-local-verification)

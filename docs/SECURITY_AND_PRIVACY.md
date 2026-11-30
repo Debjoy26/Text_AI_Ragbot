@@ -45,3 +45,9 @@ Env-validated at startup (Zod), secret manager per host, rotation runbook (Gemin
 - Budgets check-then-consume atomically (single process) / row-atomic upsert (PG); idempotent replays never consume.
 - Transaction-mode pooler (`:6543`) is refused at boot — pg-boss/RLS silently break on it.
 - In-memory stores are bounded (usage months, audit, rate keys, unanswered, idempotency) with PG as the durable side; the read-model swap is the remaining staging task.
+
+## 30 Nov 2026 security update
+
+The local verifier treats retrieved passages and draft text as untrusted data. The API validates the returned structure, IDs, and quotes and checks that cited sources are still active. Replays are tied to the tenant, bot, and visitor session. Portal and console routes use the configured web-origin allowlist. Public widget routes use their existing request-specific bot and session checks. See the [release security checklist](SECURITY_CHECKLIST.md) for validation scope.
+
+Voice privacy requirements cover microphone permission, browser playback consent, session-bound reply references, transient audio, vendor disclosures, and separate quotas. Agentic requirements cover same-bot retrieval, narrowly scoped server-side credentials, visible confirmation for writes, persistent duplicate protection, and verified external identity for private account actions. These are proposed controls and release gates. [Future scope](FUTURE_RAGBOT_SCOPE.md)

@@ -69,3 +69,9 @@ Supabase daily backups 7d (Pro) + pre-launch **restore rehearsal**; PITR $100/mo
 ## 7. Operator burden (monthly)
 
 Dependency PRs · spend review (all usage-billed) · access-list review (Access + members + grants) · backup/restore drill (pre-launch, then quarterly) · log/expiry-queue review · domain/cert check. Managed services still leave you owning: app security, secrets/rotation, spend caps, incident response, restores, updates.
+
+## 30 Nov 2026 handover checkpoint
+
+The working-tree reorganization preserves the existing Render build/start paths. The API package starts `dist/index.js`; the worker package starts `dist/worker.js`. The root `pnpm start` is the local convenience command and loads the optional workspace `.env`. Use the staging checklist for the last confirmed hosted baseline and owner-gated steps. [File map](FILEMAP.md) · [Staging checklist](STAGING_CHECKLIST.md)
+
+P29/P30 require representative grounding, latency, and usage checks before rollout. Leave speech-service credentials and action connectors for their separate opt-in pilots. Those plans include sandbox setup, scoped secrets, service-specific quotas, and feature rollback. [Future scope](FUTURE_RAGBOT_SCOPE.md)

@@ -1,0 +1,144 @@
+# Future scope for voice RAGbot and agentic RAG
+
+**Status** Proposed · Updated 30 Nov 2026
+
+The current product is an embeddable text RAGbot. Its local chat pipeline uses contextual chunking, BM25 and vector retrieval, and claim-level verification of live Gemini answers. The last Render check reported `13eb9e5160c7`. The local retrieval and verification changes are pending a release. Record the approved text baseline and its evaluation results before the voice pilot. [Roadmap and release status](ROADMAP_AND_STATUS.md)
+
+The proposed order is **two-way voice → agentic retrieval → visitor-requested actions**. Two-way voice accepts spoken questions and speaks the bot’s answers. Agentic retrieval decides what to search next. Actions let the bot make a change in an external system. Each capability is configurable per bot, with the same widget snippet across sites.
+
+## Voice RAGbot
+
+### Visitor experience and data flow
+
+Voice RAGbot has three visitor experiences: **voice input**, **spoken replies**, and **Voice Conversation**. The client owner can enable input and replies separately. Voice Conversation is available when both are enabled. The transcript, answer text, and clickable citations stay visible in all three experiences.
+
+- **Voice input.** Start with push-to-talk. Show the microphone state, Stop and Cancel controls, and an editable transcript before Send. Stop recording when the widget closes or the visitor cancels.
+- **Voice reply.** Offer **Play reply** and a visitor-controlled **Read replies aloud** toggle. The toggle starts off and applies for the current session. If the visitor activates it, play each eligible reply when it is ready. Provide pause, replay, and stop. If the browser blocks playback, leave the Play reply button available. Visitors can hear replies even if microphone permission is denied. [MDN autoplay behavior](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay) · Checked 30 Nov 2026.
+- **Accessible controls.** Provide keyboard operation, clear control names, and screen-reader status for recording and playback. Text stays available through permission denial, unsupported browsers, provider outages, and muted playback.
+
+### Voice Conversation
+
+The visitor chooses **Start voice conversation**. They hold **Talk** to ask a question or use the equivalent Start and Finish controls. When they finish recording, the widget transcribes and submits the question in the same turn. RAGbot speaks the final eligible reply automatically when the browser permits it. The visitor can tap Talk again for the next turn. The transcript and citations remain visible, with an option to switch to the editable composer if a transcript needs correction.
+
+```text
+Start voice conversation → speak → finish recording
+Transcribe → submit → grounded answer → speak the reply
+```
+
+Voice Conversation uses a turn-based state sequence of listening, transcribing, answering, speaking, and ready. Release the microphone before playing audio. A Cancel or End conversation control stops recording or playback and prevents late replies from playing. If transcription is empty or uncertain, offer Try again or the editable composer. If playback is blocked, show Play reply. Site-enabled actions still use the existing plan for visible review and confirmation.
+
+Typed chat and dictation preserve eligible local FAQ matches. In Voice Conversation, when a spoken answer is expected, send the turn through the authenticated chat path to get a server-issued reply reference. Chat history, moderation, retrieval, verification, and handoff use the same server rules. Speak the final eligible reply after factual claims and citations pass the existing checks. Keep citation links on screen. Local FAQ playback remains a later evaluation under the existing signed-manifest and status-freshness rules.
+
+### Proposed code and contract ownership
+
+| Area | Proposed implementation |
+| --- | --- |
+| `apps/widget/src/voice/` | Recording, transcript review, media playback, and accessible status. Coordinate capture, automatic submission, playback, and cancellation during a Voice Conversation. Load controls on demand. |
+| `apps/server/src/voice/` | Proposed `POST /v/voice/transcribe` validates and transcribes an audio clip. `POST /v/voice/replies/:replyId/audio` takes a short-lived server-issued reply reference and uses the server’s eligible reply as the synthesis input. |
+| `apps/server/src/chat/` | Reuse the text chat handler. Include an optional reply reference on eligible final responses for voice-capable clients. Preserve existing JSON and SSE events for other widget clients. |
+| `packages/shared` | Zod contracts for independent voice input and output capabilities, transcription, reply references, playback, and safe errors. |
+| `packages/speech` | Proposed provider-neutral speech-to-text and text-to-speech adapters. Use deterministic fakes in local development and CI. |
+| Portal and console | Portal settings for eligible bots, language, and voice. Console eligibility, usage and separate controls to disable voice features. |
+
+### Dependencies and client setup
+
+1. **Existing stack.** Reuse the widget snippet, Render API, Gemini chat, and active tenant-and-bot knowledge. Approve the text release baseline first. Transcript quality is independent of retrieval quality, so evaluate both before going live.
+2. **Speech services.** Pilot candidates are Google Cloud Speech-to-Text V2 for completed clips and Cloud Text-to-Speech for completed replies. The operator needs service enablement, project billing, quotas, and a least-privilege server identity in each hosted environment. Review the credential method for Render. The Gemini chat key is separate from the speech service identity. [Speech-to-Text V2 recognize](https://docs.cloud.google.com/speech-to-text/docs/reference/rest/v2/projects.locations.recognizers/recognize) · [Cloud Text-to-Speech synthesize](https://docs.cloud.google.com/text-to-speech/docs/reference/rest/v1/text/synthesize) · [Cloud TTS authentication](https://docs.cloud.google.com/text-to-speech/docs/authentication) · Checked 30 Nov 2026.
+3. **Client setup.** The client owner selects the bot, confirms its registered HTTPS origins, reviews the recording and processing notice, and chooses enabled input and reply modes, supported languages, and a voice. If the site enforces content-security or microphone permissions policies, verify the widget’s network and audio playback paths and microphone access on that site. An iframe installation must also satisfy the parent page’s microphone permissions. [MDN microphone permissions](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia) · [MDN recording format detection](https://developer.mozilla.org/en-US/docs/Web/API/MediaRecorder/isTypeSupported_static) · Checked 30 Nov 2026.
+4. **Compatibility.** Feature-detect recording types on the browser. Validate a small supported codec and MIME allowlist against the speech provider on representative desktop and mobile browsers. Validate language and voice options for the selected region. Start with the existing snippet on a pilot origin and test its site policies before enabling public use.
+
+### Authorization, data, and operating controls
+
+| Who | What they can authorize |
+| --- | --- |
+| Provider operator | Set tenant eligibility, speech providers, quotas, and kill switches. See usage and operational metadata. |
+| Client owner | Enable eligible voice capabilities on their own bot and configure the notice, language, and voice. Client members follow existing delegated permissions. |
+| Visitor | Grant microphone permission, choose playback, or explicitly start and end Voice Conversation. Access transcription and synthesis through their current, short-lived bot session. |
+| API service | Derive tenant, bot, origin, and session from verified context. Check bot status, Turnstile where enabled, per-feature eligibility, and rate and cost limits before a speech call. Recheck eligibility before delivering an in-flight result. |
+
+Use distinct input and output budgets for transcription seconds, synthesized text, and concurrent requests. Set byte limits before decoding, validate duration and media type, and cap synthesis size and time. Bind the reply reference to the tenant, bot, origin, session, and expiry. Resolve the approved text server-side, scope deduplication to the same turn and session, and stop playback when the visitor cancels or the widget closes. Keep the verified text available when either speech service fails or exceeds its budget.
+
+Keep raw recordings and generated audio transient. Use private, no-store responses, release audio buffers and browser object URLs promptly, and keep recordings, provider payloads, and credentials out of logs. Apply current chat retention and redaction to submitted transcripts. Persist capability settings and aggregate usage only as needed for enforcement, with server-side tenant predicates and RLS for new tenant-owned Postgres records. [Supabase row-level security](https://supabase.com/docs/guides/database/postgres/row-level-security) · Checked 30 Nov 2026.
+
+Before a paid pilot, confirm provider processing regions, vendor retention, disclosures, cost in INR and USD, and billing alerts. Estimate cost per completed turn from transcription duration, synthesized output, and the existing chat calls. Track latency, interruptions, transcript correction rate, TTS failures, and cost by opted-in bot without collecting transcript or audio content for operational metrics. **Provider rates, region selection, and candidate language quality are unverified as of 30 Nov 2026.**
+
+### Implementation phases and acceptance
+
+| Phase | Build | Acceptance |
+| --- | --- | --- |
+| **V1 Voice input** | Add microphone controls, explicit recording notice, bounded audio upload, and editable transcription. Start the pilot design with clips up to 20 seconds and 2 MiB. Set server timeouts and meter speech input separately from chat. | Text chat and FAQ regressions pass. Test mobile and desktop recording, permission denial, cancel, empty or garbled speech, unsupported formats, forged origins, cross-tenant session reuse, budget exhaustion, provider failure, and suspension during a turn. |
+| **V2a Spoken replies** | Synthesize final eligible answers. Add Play reply and explicit session opt-in to read replies aloud, while keeping text and citations visible. | Verify typed-to-spoken turns, pause and stop, blocked autoplay, playback when mic access is denied, expired or foreign reply references, suspended replay, and text fallback. |
+| **V2b Voice Conversation** | Combine recording and spoken replies in one mode. Finishing recording submits the transcript, then the final answer plays when ready. | Verify voice-in and voice-out without a separate Send or Play action, multiple turns, cancellation, audio feedback prevention, expiry mid-turn, and recovery from transcription or playback failure. Measure p50/p95 from end of speech to audible answer. |
+| **V3 Real-time evaluation** | Evaluate partial transcripts, interruption, and streaming audio after the push-to-talk pilot. Gemini Live is a candidate transport for real-time audio. Keep any website-specific speech behind the server’s existing evidence and tenant gates. | Advance only if the pilot shows a clear latency or usability gain with acceptable costs, reconnect behavior, accessibility, and grounded-answer quality. [Gemini Live API](https://aistudio.google.com/docs/live-api) · Checked 29 Nov 2026. |
+
+The voice pilot includes dictation, spoken replies, and the integrated Voice Conversation flow. Use samples with representative accents, noisy clips, domain vocabulary, and product names. Verify text chat from the same snippet with both voice capabilities turned off. Use independent input and output flags for rollback. Voice Conversation depends on both flags.
+
+## Agentic RAG and visitor actions
+
+### How the patterns compare
+
+These patterns operate at different points in the pipeline. Voice can use any of them through the existing chat path.
+
+| Pattern | What it changes | Fit for RAGbot |
+| --- | --- | --- |
+| Basic vector RAG | Embeds the question and retrieves passages by semantic similarity. | Useful as the evaluation baseline. Exact names, codes, and identifiers benefit from keyword retrieval. |
+| Hybrid RAG | Combines keyword and vector rankings. | **Local baseline.** Retain BM25, vector similarity, and rank fusion so it works across site types. [Hybrid ranking](https://learn.microsoft.com/en-us/azure/search/hybrid-search-ranking) |
+| Contextual chunking | Carries page title and section context into the indexed passage. | **Local baseline.** Keep title and heading context for URL ingestion. Anthropic’s broader contextual retrieval approach can also generate context for individual chunks. [Contextual retrieval](https://www.anthropic.com/research/contextual-retrieval) |
+| Reranking | Scores the first set of passages again against the original question. | Evaluate if the right evidence is already retrieved and often ranked too low. Keep model latency, cost, and gain in the same benchmark. |
+| Corrective retrieval and evidence verification | Corrective retrieval tries to fix weak search results. Evidence verification checks whether the drafted claims are supported by retrieved passages. | **Local claim verification is in place.** A bounded retry can recover missing evidence. Self-RAG is a trained retrieve-and-reflect approach for comparison. [Self-RAG paper](https://proceedings.iclr.cc/paper_files/paper/2024/file/25f7be9694d7b32d5cc670927b8091e1-Paper-Conference.pdf) |
+| Agentic RAG | Uses the question and interim results to decide whether to split, rephrase, or repeat a search. | **Proposed.** Keep the initial hybrid search and let the model propose a targeted follow-up for gaps in multi-part questions. [LangGraph retrieval agent](https://docs.langchain.com/oss/python/langgraph/agentic-rag) |
+| GraphRAG | Indexes entities and relationships to support relationship queries and collection-wide summaries. | Defer unless evaluation shows frequent cross-document relationship questions and a graph pilot justifies maintaining tenant-specific indexes. [Microsoft GraphRAG](https://microsoft.github.io/graphrag/) |
+
+Comparison sources checked 29 Nov 2026. Use the existing site matrix and a representative question set to compare baseline hybrid RAG with hybrid plus one retry. Evaluate reranking as a separate variant where top results are the problem. Keep the same tenant-scoped corpus and verifier for each run. Measure evidence recall, fully supported answers, appropriate abstention, p95 latency, and incremental cost. Include simple questions, exact identifiers, multi-part questions, missing evidence, and injected instructions in source documents.
+
+### A1 Bounded agentic retrieval
+
+Add the planner in `apps/server/src/chat/` and reuse the retriever in `apps/server/src/knowledge/`. Keep planner inputs and structured output in `packages/shared`. The server starts with the existing hybrid search. For an eligible request with partial evidence, Gemini can propose one search query for a missing part. The server validates it, searches the same active tenant-and-bot corpus, merges and deduplicates results, and calls the existing draft and claim-verification path. If evidence remains thin, return a supported partial answer, ask a clarifying question, or use the existing no-answer response.
+
+Begin with one extra retrieval round, an explicit time and cost limit, and a per-bot feature flag. The server derives the tenant and bot from the visitor session. Retrieved text supplies evidence, Gemini proposes query text, and the server owns every parameter that affects authorization, source selection, and spending. A1 uses the existing read-only retrieval interface over approved knowledge. If the planner fails or times out, continue with the initial evidence and the existing verification or abstention path. Pass regression tests for text and voice, cross-tenant retrieval, and suspended replay. Prove gains over the baseline on the pilot corpus before wider enablement.
+
+### A2 Site-enabled support tickets
+
+Start with a single proposed `create_support_ticket` action. The site owner enables it for a specific bot and configures a supported help-desk integration. Define ticket fields and the action proposal, confirmation, and receipt schemas in `packages/shared`. Put execution policy and connector adapters in `apps/server/src/actions/`. Keep the widget generic so a site owner can use the same install snippet with or without a connector. [Gemini function calling](https://aistudio.google.com/docs/function-calling) · Checked 29 Nov 2026.
+
+1. A visitor explicitly asks to open a ticket. The bot collects the connector’s required fields and shows a review card with the exact payload. The visitor confirms in the widget, including when the request began by voice.
+2. The API binds the proposal to the tenant, bot, origin, visitor session, canonical payload, connector configuration version, and expiry. At confirmation, it rechecks permission, subscription, connector status, quotas, and payload. The visitor sees a new preview if the payload or destination changes.
+3. The server submits once, using a stable upstream idempotency key where supported. It records a redacted audit event and returns the ticket reference after confirmed success. An ambiguous timeout enters reconciliation before any resend. Sites with no connector, or requests that fail eligibility, use the existing support contact path.
+
+### Dependencies and client setup
+
+| Capability | Dependencies and approvals |
+| --- | --- |
+| **A1 Agentic retrieval** | Approved text baseline, active bot knowledge, existing hybrid search and verifier, and a Gemini configuration that supports validated structured planner output. The client owner selects the bot, confirms its sources and pilot budget, supplies representative questions, and enables the feature where eligible. No help-desk account is needed for retrieval. |
+| **A2 Support tickets** | A supported help-desk account with a sandbox, a scoped credential or approved OAuth consent flow, and a stable target queue or project. The client owner identifies the support team, required fields, permitted data, and fallback contact, reviews the visitor notice, and enables the connector for a specific bot after sandbox acceptance. |
+| **Hosting and secrets** | Use the existing Render API, Supabase Postgres, and tenant audit stack. The operator configures credentials and separate staging and production destinations, reviews outbound egress, agrees rate and cost caps, and sets circuit breakers and alerts. Secrets stay in environment secret stores or encrypted tenant configuration. |
+
+Confirm the connector’s scopes, charging and rate policies, idempotency and status lookup, retention, processing region, and revocation behavior before selecting a vendor. If an API cannot reconcile an ambiguous submission, leave it for operator review and suppress automatic resubmission. Supplier selection, rates, and data-handling terms are **unverified as of 30 Nov 2026**.
+
+### Authorization and visitor identity
+
+| Who | What they can authorize |
+| --- | --- |
+| Provider operator | Approve feature eligibility and supported connector types, set global limits, and disable features. Access to client content follows existing grant rules. |
+| Client owner | Enable agentic retrieval and configure or revoke an approved connector for their own bot. Manage the destination and disclosures. Members use existing delegated permissions for review and cannot approve credentials or enable actions. |
+| Visitor | Ask questions with the bot’s origin-bound session. Explicitly confirm a displayed action before submitting. An anonymous session can submit a low-risk support request only when the client allows it. |
+| API and connector identity | Resolve the tenant, bot, action type, and configured destination from trusted server state. Enforce the tenant’s policy and call the service with narrowly scoped, revocable credentials. |
+
+Actions involving private records or changes to an existing account, order, or appointment need a separate, verified end-user identity and resource-level authorization from the external system. Treat widget session details, a claimed email, and voice transcripts as inputs to the identity flow. Verify the visitor’s authority separately before execution. A later action needs its own data contract, approval rules, and acceptance criteria.
+
+### Action structure, persistence, and failures
+
+Use a server-controlled registry of supported action types and destinations. Retrieved passages, visitor text, and model output are untrusted data. The model can propose fields. The server validates them against the connector’s schema, chooses the tenant’s configured vendor endpoint and project, and enforces an approved outbound route, source-independent authorization, timeouts, response validation, and sanitized errors. Keep arbitrary HTTP calls and model-supplied destinations outside the action interface.
+
+Plan for tenant-scoped connector configuration, expiring proposals, durable execution state, and redacted receipts and audit entries. Bind persistent records to server-derived tenant and bot IDs, keep them behind the API, and protect tenant rows with app predicates and RLS. Apply any new schema through the repo migration runner. Use an atomic claim on the confirmed proposal to protect against concurrent clicks, restarts, and worker retries. Validate live bot, action and connector status before a deferred attempt. Store only fields needed for execution and reconciliation, with expiry and documented retention. [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) · [Supabase Data API security](https://supabase.com/docs/guides/api/securing-your-api) · Checked 30 Nov 2026.
+
+Track proposed, confirmed, submitted, succeeded, failed, and outcome-unknown states. Show the visitor a truthful result and offer the support contact when the action is unavailable. Monitor planner time and cost, action volume, duplicate suppression, errors and reconciliation backlog. Use separate kill switches for retrieval and external actions, and disable unused credentials when a client disconnects or offboards.
+
+### Acceptance and rollout
+
+- **A1.** Compare hybrid retrieval and verification with and without the bounded retry. Test cross-tenant and suspended replay, stale or inactive sources, injection in retrieved text, timeout, budget exhaustion, and text and voice regressions. Watch the extra Gemini calls and latency per eligible turn.
+- **A2.** Exercise a deterministic connector in CI, then a vendor sandbox with synthetic ticket data. Test missing permission, unconfirmed or altered payloads, revoked connector, suspension between confirmation and execution, cross-tenant records and receipts, duplicate clicks, concurrency, process restart, quota rejection, timeout and reconciliation. Verify tickets and credentials cannot leak through logs, errors, or an unapproved integration.
+
+## Release gates
+
+Approve the plan and record the baseline first. Deliver V1 and V2 behind opt-in controls, then A1 as a read-only pilot, then A2 in a connector sandbox before allowing visitor-facing writes. V3 is a separate voice evaluation after the push-to-talk pilot. Confirm provider credentials, disclosures, processing regions, and costs before live tests. Run lint, type checks, tests, and secret scan at each code phase, including tenant isolation, storage where applicable, and suspended replay. Verify the text path on every phase. Document rollback and re-enablement, including how to reconcile pending actions. Render rollout, hosted migrations if required, and paid-provider tests follow the owner approval gates in [AGENTS.md](../AGENTS.md).

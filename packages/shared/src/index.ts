@@ -85,6 +85,15 @@ export const ChatRequest = z
   .strict();
 export type ChatRequest = z.infer<typeof ChatRequest>;
 
+export const MAX_VERIFIABLE_STATEMENTS = 8;
+export const EvidenceVerificationResult = z.object({
+  supported: z.array(z.object({
+    statementId: z.number().int().min(1).max(MAX_VERIFIABLE_STATEMENTS),
+    passageId: z.number().int().min(1).max(3),
+    quote: z.string().trim().min(3).max(160),
+  }).strict()).max(MAX_VERIFIABLE_STATEMENTS),
+}).strict();
+
 /** Fail-closed: history ending in a non-user turn is rejected before any LLM call. */
 export function assertHistoryEndsWithUser(history: ChatTurn[]): void {
   const last = history[history.length - 1];

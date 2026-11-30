@@ -51,3 +51,9 @@ Pre-engagement loads (bundle + manifest) expose visitor IP to CDN — notice: "L
 - Bundle: `apps/widget` esbuild IIFE `dist/widget.js` (69.9 KB minified, no runtime deps). Snippet: `<script src="…/widget.js" data-bot data-cdn data-api data-challenge>`. Versioned immutable paths + channel repoint land with static hosting (staging).
 - UI: Shadow-DOM `createWidgetUI` — all 7 states, aria-live answers, labelled controls, Esc minimize, visible focus, reduced-motion. API client validates manifest/status via shared Zod schemas. `online`/`offline` events post honest notices (cached answers may be stale offline; status refreshes on reconnect).
 - Matcher 0.55 / ambiguity 0.08; status recheck every 15 min (`STATUS_TTL_SECONDS`); local answers render contact card when present; Turnstile: test token locally (per-bot gate off by default), dynamic-challenge snippet + named session/user errors (`challenge_required`, `challenge_unconfigured`, `not_found`) when enforced.
+
+## 30 Nov 2026 scope update
+
+The existing widget delivers text answers, citations, suggestions, and eligible local FAQ replies. The P29/P30 text changes continue to use the existing chat payload. Preserve the current snippet, session gating, FAQ status checks, and text experience in future phases.
+
+The voice proposal describes three visitor paths: dictation into the editable composer, spoken replies to a question, and a Voice Conversation turn that submits after recording and plays the grounded reply when the browser permits it. Text and citations stay visible. A later site-enabled action would show an explicit confirmation card before submission. These are future widget behaviors. [Voice and agentic plans](FUTURE_RAGBOT_SCOPE.md)

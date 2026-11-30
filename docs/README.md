@@ -24,7 +24,7 @@ apps/console   # provider SPA, separate deployable + subdomain + identity
 packages/shared# types, Zod schemas, manifest format
 packages/db    # plain SQL migrations + typed queries (Kysely or Drizzle — pick one at P0)
 packages/llm   # provider-neutral generate/embed/moderate; only place importing Google Gen AI SDK
-docs/          # this set (12 files)
+docs/          # product specs, runbooks, roadmap, and future scope
 ```
 
 TypeScript `strict` everywhere, pnpm workspaces + frozen lockfile, `.nvmrc` + `engines` pinned, UTC everywhere, `.gitattributes` for line endings.
@@ -47,7 +47,7 @@ Known parity gaps tested in staging: CDN cache/purge, WAF + Access, cross-domain
 
 10 tenants launch, 100 in 12 mo · 2,000 visitors + 5,000 msgs/tenant/mo · ≤50 docs/tenant ≤20 MB · 1–5 users/client · staff 1–3 · primary India (+ possible EU visitors) · 1 operator, Windows, limited server experience · currency INR, ceiling set after Gate 2.
 
-## Docs map (Gate 3 drafts, updated through P7)
+## Docs map
 
 - [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md) — flows, lifecycle
 - [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md) — components, boundaries, §8 edge cases
@@ -58,7 +58,8 @@ Known parity gaps tested in staging: CDN cache/purge, WAF + Access, cross-domain
 - [TECHNOLOGY_AND_DEPLOYMENT_DECISION.md](TECHNOLOGY_AND_DEPLOYMENT_DECISION.md) — A–D comparison + INR breakdown
 - [DEPLOYMENT_AND_OPERATIONS.md](DEPLOYMENT_AND_OPERATIONS.md) — envs, CI/CD, runbook, §4b runtime guards
 - [TESTING_STRATEGY.md](TESTING_STRATEGY.md) — pyramids, cross-tenant, eval, P7 suites
-- [ROADMAP_AND_STATUS.md](ROADMAP_AND_STATUS.md) — phases P0–P7, model-retirement item
+- [ROADMAP_AND_STATUS.md](ROADMAP_AND_STATUS.md) — delivery status, model lifecycle, and upcoming phases
+- [FUTURE_RAGBOT_SCOPE.md](FUTURE_RAGBOT_SCOPE.md) — voice RAGbot first, then agentic retrieval and visitor actions, with a comparison of RAG patterns
 - [DECISIONS_AND_OPEN_QUESTIONS.md](DECISIONS_AND_OPEN_QUESTIONS.md) — log (P4 review, P5 pins, P7 hardening)
 - [SECURITY_CHECKLIST.md](SECURITY_CHECKLIST.md) — per-item audit (status + evidence + residuals)
 - [COVERAGE_MATRIX.md](COVERAGE_MATRIX.md) — all ~70 practices: Done/Partial/Open/N-A with evidence
@@ -75,3 +76,9 @@ Known parity gaps tested in staging: CDN cache/purge, WAF + Access, cross-domain
 ## Gates
 
 Gate 1 ✓ (embedding pin) · Gate 2 ✓ (stack B) · **Gate 3 = this doc set (draft, awaiting approval)** · Gate 4+ implementation in small phases per [ROADMAP_AND_STATUS.md](ROADMAP_AND_STATUS.md).
+
+## 30 Nov 2026 docs update
+
+For the last recorded Render build and current working-tree release status, see the dated progress entry. The feature notes document local hybrid retrieval, contextual chunks, and Gemini claim verification. [Roadmap and Status](ROADMAP_AND_STATUS.md#current-progress) · [Implemented Features](IMPLEMENTED_FEATURES.md)
+
+The proposed plans are also available as standalone PDFs for handover. [Voice RAGbot](../output/pdf/voice-ragbot-plan.pdf) · [Agentic RAG and visitor actions](../output/pdf/agentic-rag-and-visitor-actions-plan.pdf)

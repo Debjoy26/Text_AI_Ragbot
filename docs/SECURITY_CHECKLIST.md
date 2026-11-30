@@ -108,3 +108,9 @@
 - Owner-only `DELETE /c/account` with `confirm:true` + reason. Executes: revoke all tenant bots (services stop), tombstone + purge manifests, drop knowledge/FAQs/origins/requests/keys from serving stores, null profile PII (email + terms kept as identifier + notice address), unlink Google/invite links (same Gmail re-signing up starts a fresh tenant), email notice + audit.
 - PG mirror = revoke statuses + key revert + PII nulling (UPDATEs only — the no-DELETE guardrail holds; audit rows retained per the 12-month rule, never deleted).
 - Tested: confirm gate, member forbidden, cross-tenant isolation, post-delete 403s, fresh-tenant restart (`offboard.test.ts`).
+
+## 21. Local RAG and future feature gates, 30 Nov 2026
+
+- **Locally verified.** Use the P29 retrieval tests and P30 live-provider stubs to verify tenant and bot scoping, supported claims and source IDs, no-answer on insufficient evidence, and replay safeguards. The local Playwright lifecycle covers suspension and restore. [Current test evidence](TESTING_STRATEGY.md#current-local-verification)
+- **Open for release.** Repeat representative grounding, cross-tenant, and suspended-replay checks against the approved staging build. Reconcile hosted migrations and confirm production security gates in the [staging checklist](STAGING_CHECKLIST.md).
+- **Proposed.** Voice requires media and reply-reference abuse tests, permission and privacy checks, per-feature budgets, and text fallback. Agentic actions require tenant and connector authorization, confirmed-payload binding, duplicate suppression, expiry and revocation tests, and conflict and timeout reconciliation. [Future security and acceptance criteria](FUTURE_RAGBOT_SCOPE.md)
