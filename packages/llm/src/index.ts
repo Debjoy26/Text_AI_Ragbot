@@ -56,7 +56,9 @@ interface GeminiContentResponse {
 export class GeminiOcrProvider implements OcrProvider {
   constructor(
     private readonly apiKey: string,
-    private readonly model = "gemini-2.5-flash",
+    // 2.5 models 404 for new keys/projects (Google limits them to past users,
+    // checked 30 Nov 2026) — OCR follows the pinned chat model instead.
+    private readonly model = CHAT_MODEL,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
