@@ -685,12 +685,12 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     const cached = chatIdem.get(chatKey);
     const activeSources = cached?.citations.length ? app.knowledge.activeDocs(tenantId, claims.botId) : [];
     if (cached && cached.citations.every((id) => activeSources.some((doc) => doc.jobId === id))) {
-      audit(ctx, "chat.replay", "conversation", tenantId);
+      audit(ctx, "chat.replay", `bot:${claims.botId}`, tenantId);
       return sendChatReply(reply, req, cached);
     }
     const blocked = preModerate(message);
     if (blocked.blocked) {
-      audit(ctx, "chat.moderated", redactPii(message).slice(0, 200));
+      audit(ctx, "chat.moderated", `bot:${claims.botId}`, redactPii(message).slice(0, 200));
       return reply.status(400).send({ code: "moderated", message: NO_ANSWER_MESSAGE });
     }
     // Sentiment / severity — spec §5: continuous assessment, distinguish emotion vs problem severity
@@ -761,7 +761,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
           tokensOut,
         });
       }
-      audit(ctx, "chat.answer", "conversation", redactPii(message).slice(0, 200));
+      audit(ctx, "chat.answer", `bot:${claims.botId}`, redactPii(message).slice(0, 200));
       await app.backend.logChat({
         tenantId,
         botId: claims.botId,
@@ -965,7 +965,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
       // Provider outage or open circuit: safe no-answer, never a hallucination.
       // Logged (status only, never credentials) so embed/LLM outages are visible in Render logs.
       console.error("llm call failed:", err instanceof Error ? err.message : err);
-      audit(ctx, "llm.unavailable", "conversation", tenantId);
+      audit(ctx, "llm.unavailable", `bot:${claims.botId}`, tenantId);
       if (sessionSeverity.add(parsed.data.sessionToken) >= ESCALATION_THRESHOLD) {
         return handoffReply("repeated no-answer", "repeated");
       }
@@ -1080,7 +1080,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
     const inScope = auditEvents.filter(
       (e) =>
         (!tenantId || e.tenantId === tenantId) &&
-        (!botId || e.entity === `bot:${botId}` || e.entity === "conversation"),
+        (!botId || e.entity === `bot:${botId}`),
     );
     const count = (action: string) => inScope.filter((e) => e.action === action).length;
     const unanswered = stores.unanswered.filter(

@@ -212,7 +212,9 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
       if (!botId || typeof botId !== "string") return reply.status(400).send({ code: "bad_request", message: "botId required" });
       const bot = stores.bots.get(botId);
       if (!bot || bot.tenantId !== ctx.tenantId) return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
-      const scoped = auditEvents.filter((e) => e.tenantId === ctx.tenantId);
+      // Bot-scoped: every bot-facing event carries entity `bot:<id>` at write
+      // time, so sibling bots never inflate each other's counts.
+      const scoped = auditEvents.filter((e) => e.tenantId === ctx.tenantId && e.entity === `bot:${botId}`);
       const count = (a: string) => scoped.filter((e) => e.action === a).length;
       const unanswered = stores.unanswered.filter((u) => u.tenantId === ctx.tenantId && u.botId === botId);
       return {

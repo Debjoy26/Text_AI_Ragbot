@@ -146,7 +146,7 @@ export function registerKnowledge(
                     source: "url",
                     text: pf.text,
                   });
-                  audit(ctx, "ingest.sitemap", `url:${urls[i]}`);
+                  audit(ctx, "ingest.sitemap", `bot:${bot.botId}`, `url:${urls[i]}`);
                   if (sitemapJob.status === "active" && sitemapJob.docId) {
                     const sdoc = store.docs.get(sitemapJob.docId);
                     if (sdoc) {
@@ -231,7 +231,7 @@ export function registerKnowledge(
         source: parsed.data.source,
         text,
       });
-      audit(ctx, `ingest.${job.status}`, `job:${job.jobId}`, body.key);
+      audit(ctx, `ingest.${job.status}`, `bot:${bot.botId}`, `${body.key} job:${job.jobId}`);
       if (job.status === "failed") {
         return reply.status(422).send({ code: "ingest_failed", message: job.error });
       }
@@ -397,7 +397,7 @@ export function registerKnowledge(
               }
             }
           }
-          audit(ctx, `ingest.${job.status}`, `job:${job.jobId}`, url);
+          audit(ctx, `ingest.${job.status}`, `bot:${bot.botId}`, `${url} job:${job.jobId}`);
         } catch {
           continue;
         }
