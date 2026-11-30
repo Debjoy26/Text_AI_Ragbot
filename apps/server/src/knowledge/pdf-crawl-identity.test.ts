@@ -81,6 +81,20 @@ describe("PDF attach incl. scanned OCR", () => {
     expect(res.json().job.status).toBe("active");
   });
 
+  it("reports ocr_failed (not ocr_unavailable) when a key exists but Google rejects the call", async () => {
+    vi.stubEnv("GEMINI_API_KEY", "test-key");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("denied", { status: 403 })));
+    const app = buildApp();
+    const botId = await provisionedBot(app);
+    const bytes = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 7)]);
+    const res = await app.inject({
+      method: "POST", url: "/c/ingest", headers: { authorization: clientAuth },
+      payload: { botId, key: "scan-badkey", ingest: { source: "pdf", content: bytes.toString("base64"), contentType: null } },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().code).toBe("ocr_failed");
+  });
+
   it("still ingests text PDFs directly without OCR", async () => {
     const app = buildApp();
     const botId = await provisionedBot(app);

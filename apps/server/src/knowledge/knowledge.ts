@@ -192,23 +192,32 @@ export function registerKnowledge(
           // Tenant-aware OCR: the tenant's BYOK/managed key first (same door as
           // chat + embeddings), platform env as fallback, Fake (→ 422) when
           // neither exists. Spend follows the same key as every other billable call.
+          const { key: ocrKey } = resolveGeminiKey(tenantId, app.stores);
           const ocr =
-            deps.ocrProvider ??
-            (() => {
-              const { key } = resolveGeminiKey(tenantId, app.stores);
-              return key ? new GeminiOcrProvider(key) : new FakeOcrProvider();
-            })();
+            deps.ocrProvider ?? (ocrKey ? new GeminiOcrProvider(ocrKey) : new FakeOcrProvider());
           let ocrText = "";
+          let ocrFailed = false;
           try {
             ocrText = (await ocr.extractText(new Uint8Array(bytes))).trim();
-          } catch {
+          } catch (err) {
+            // Never leak the key: log status only, so Render logs show whether
+            // Google rejected the call (auth/billing/model) vs returned empty.
+            console.error("ocr extract failed:", err instanceof Error ? err.message : err);
             ocrText = "";
+            ocrFailed = true;
           }
           if (!ocrText) {
-            return reply.status(422).send({
-              code: "ocr_unavailable",
-              message: "This looks like a scanned/image PDF with no embedded text. Attach a text PDF, or configure a Gemini API key so scanned pages can be read with OCR.",
-            });
+            return reply.status(422).send(
+              ocrKey || ocrFailed
+                ? {
+                    code: "ocr_failed",
+                    message: "A Gemini key is configured but the OCR request returned no text. Check the key, billing, and model access in Google AI Studio, then retry.",
+                  }
+                : {
+                    code: "ocr_unavailable",
+                    message: "This looks like a scanned/image PDF with no embedded text. Attach a text PDF, or configure a Gemini API key so scanned pages can be read with OCR.",
+                  },
+            );
           }
           text = ocrText;
         }
