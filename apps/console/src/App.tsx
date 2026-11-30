@@ -261,7 +261,7 @@ function ClientsTab({ api, run }: {
   api: ReturnType<typeof createConsole> | null;
   run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
 }) {
-  const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; createdAt: string; bots: { botId: string; publicWidgetId: string; status: string }[]; status: string }[]>([]);
+  const [items, setItems] = useState<{ tenantId: string; email: string; orgName: string | null; createdAt: string; bots: { botId: string; publicWidgetId: string; status: string; createdAt: string }[]; status: string }[]>([]);
   const [q, setQ] = useState("");
   async function refresh() {
     if (!api) return;
@@ -295,7 +295,7 @@ function ClientsTab({ api, run }: {
           </div>
           <p style={{ color: "#64748b", fontSize: 13 }}>{c.email} · <code style={{ fontSize: 12 }}>{c.tenantId.slice(0, 8)}…</code> · {c.bots.length} bot(s)</p>
           <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
-            {c.bots.map((b) => <li key={b.botId}><code>{b.publicWidgetId}</code> — <Badge value={b.status} /></li>)}
+            {c.bots.map((b) => <li key={b.botId}><code>{b.publicWidgetId}</code> — <Badge value={b.status} /> · <span style={{ color: "#64748b" }}>approved {new Date(b.createdAt).toLocaleString()}</span></li>)}
           </ul>
           <ClientDetail api={api} tenantId={c.tenantId} bots={c.bots} run={run} />
         </Card>
@@ -511,6 +511,7 @@ function BotsTab({ api, reason, setReason, run }: {
             <strong>{b.publicWidgetId}</strong> <Badge value={b.status} />
             <button onClick={() => setSelected(b.botId)} disabled={selected === b.botId}>{selected === b.botId ? "Selected" : "Select"}</button>
             <code style={{ fontSize: 12 }}>{b.botId}</code>
+            <span style={{ color: "#64748b", fontSize: 12 }}>Approved {new Date(b.createdAt).toLocaleString()}</span>
           </div>
           <p style={{ color: "#64748b", fontSize: 13 }}>Handoff contact (client-set, suggested to visitors on severity): <strong>{b.contact ?? "not set"}</strong></p>
           {selected === b.botId && (

@@ -306,6 +306,7 @@ function Dashboard({ api, tenantId, botId, setBotId, setTab }: {
             <strong>{b.publicWidgetId}</strong> <Badge value={b.status} />
             <button onClick={() => setBotId(b.botId)} disabled={botId === b.botId}>{botId === b.botId ? "Selected" : "Select"}</button>
             <code style={{ fontSize: 12 }}>{b.botId}</code>
+            <span style={{ color: "#64748b", fontSize: 12 }}>Approved {new Date(b.createdAt).toLocaleString()}</span>
           </div>
           <p style={{ color: "#64748b", fontSize: 13 }}>Handoff contact (suggested to visitors on severity): <strong>{b.contact ?? "not set"}</strong> — manage it in Subscription → Gemini key &amp; handoff.</p>
         </Card>

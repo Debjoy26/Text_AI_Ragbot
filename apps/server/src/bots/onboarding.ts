@@ -299,7 +299,7 @@ export function registerOnboarding(
       const ctx = await authenticateClient(req.headers.authorization, (s) => stores.googleLinks.get(s));
       const bots = [...stores.bots.values()]
         .filter((b) => b.tenantId === ctx.tenantId)
-        .map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status, contact: b.contact ?? null }));
+        .map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status, contact: b.contact ?? null, createdAt: b.createdAt }));
       return { bots };
     } catch (err) {
       return fail(reply, err);
@@ -504,7 +504,7 @@ export function registerOnboarding(
           email: a.profile.primaryEmail,
           orgName: a.profile.orgName,
           createdAt: a.createdAt,
-          bots: bots.map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status })),
+          bots: bots.map((b) => ({ botId: b.botId, publicWidgetId: b.publicWidgetId, status: b.status, createdAt: b.createdAt })),
           status: bots.length === 0 ? "no-bots" : statuses.has("active") ? "active" : [...statuses][0],
         };
       });

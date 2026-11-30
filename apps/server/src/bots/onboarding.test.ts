@@ -223,6 +223,8 @@ describe("dashboard lists", () => {
     expect(mine.statusCode).toBe(200);
     expect(mine.json().bots).toHaveLength(1);
     expect(mine.json().bots[0].publicWidgetId).toMatch(/^w_/);
+    // Approval timestamp travels with every bot list so UIs can show "when".
+    expect(typeof mine.json().bots[0].createdAt).toBe("string");
 
     const other = await app.inject({
       method: "GET",
@@ -244,6 +246,12 @@ describe("dashboard lists", () => {
 
     const bots = await app.inject({ method: "GET", url: "/p/bots", headers: { authorization: PROVIDER } });
     expect(bots.json().bots).toHaveLength(1);
+    expect(typeof bots.json().bots[0].createdAt).toBe("string");
+
+    const clients = await app.inject({ method: "GET", url: "/p/clients", headers: { authorization: PROVIDER } });
+    const withBot = clients.json().clients.find((c: { bots: unknown[] }) => c.bots.length === 1);
+    expect(withBot.bots).toHaveLength(1);
+    expect(typeof withBot.bots[0].createdAt).toBe("string");
 
     // Unauthenticated callers get nothing.
     expect((await app.inject({ method: "GET", url: "/c/bots" })).statusCode).toBe(401);

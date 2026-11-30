@@ -90,7 +90,7 @@ export function createClient(apiBase: string, token: string) {
       method: "DELETE",
     }),
   bots: () =>
-    call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null }[] }>(`/c/bots`),
+    call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }[] }>(`/c/bots`),
   websiteConfig: (botId: string) =>
     call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null; challengeRequired: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
   watermark: (botId: string) =>
