@@ -47,7 +47,7 @@
 
 The following phases are proposed in this order. See [Future scope for voice RAGbot and agentic RAG](FUTURE_RAGBOT_SCOPE.md) for the architecture, file ownership, acceptance criteria, and RAG pattern comparison.
 
-1. **Voice RAGbot.** Add dictation and spoken replies, then a dedicated Voice Conversation mode. In that mode, the visitor speaks a question and hears the reply in the same turn, with the transcript and citations on screen. Evaluate real-time streaming separately after the two-way voice pilot.
+1. **Voice RAGbot (plan of record, agreed 30 Nov 2026).** Three coexisting modes on one snippet/backend: M1 text→text (today, always on), M2 voice→text (V1), M3 voice→voice (V2b; needs M2 + spoken replies). Order: V0 baseline lock → V1 → V2a spoken output → V2b conversation → V3 real-time only on measured justification. Per-mode flags, separate speech budgets, text baseline green throughout.
 2. **Agentic retrieval.** Evaluate one additional tenant-scoped search when the first pass leaves a gap. Compare it against hybrid retrieval with the existing evidence checks.
 3. **Visitor-requested actions.** Pilot site-enabled support tickets after agentic retrieval. The visitor reviews the request, and RAGbot returns a receipt after the configured connector accepts it.
 
