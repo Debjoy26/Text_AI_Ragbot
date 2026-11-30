@@ -23,7 +23,7 @@ Seeded fixtures only; no prod data in lower envs; PII-redaction tests on logs; a
 
 ## Current local verification
 
-**30 Nov 2026.** Build, lint, and type checks passed using the installed workspace dependencies. The local suite passed **223 Vitest tests** (server 144, LLM 18, widget 15, shared 14, DB 31, email 1). The Playwright lifecycle passed against a loopback API running the memory backend with deterministic Gemini. The API health and readiness endpoints responded before the test.
+**30 Nov 2026 (V0 text baseline, commit `094e85d`).** Build, lint, and type checks passed using the installed workspace dependencies. The local suite passed **226 Vitest tests** (server 147, LLM 18, widget 15, shared 14, DB 31, email 1), including the P30 evidence-verification stubs, tenant-key OCR, per-bot analytics scoping, and the P4 golden eval (answers goldens from approved knowledge with valid citations). The Playwright lifecycle passed against a loopback API running the memory backend with deterministic Gemini. The API health and readiness endpoints responded before the test.
 
 - Retrieval uses the contextual chunking, hybrid ranking, and cross-tenant fixtures in `apps/server/src/knowledge/`.
 - Evidence verification and failure handling use the stubbed REST cases in `apps/server/src/chat/live-llm.test.ts`. The 29 Nov synthetic live smoke is recorded in [P30](ROADMAP_AND_STATUS.md). Hosted evaluation and paid calls were outside this verification pass.

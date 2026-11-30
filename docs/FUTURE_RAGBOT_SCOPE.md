@@ -86,6 +86,25 @@ Every phase follows the same skeleton: contracts (`packages/shared`) → fakes (
 
 The voice pilot includes dictation, spoken replies, and the integrated Voice Conversation flow. Use samples with representative accents, noisy clips, domain vocabulary, and product names. Verify text chat from the same snippet with both voice capabilities turned off. Use independent per-mode flags for rollback; M3 depends on M2 + spoken replies. Text baseline stays green throughout — any phase that breaks it stops.
 
+### V0 cost sheet (checked 30 Nov 2026, paid tiers — free tiers train on data and are rejected)
+
+1 USD ≈ ₹90 est., GST extra. Paid tier assumed throughout (billing-enabled project; free-tier content may be used for model training).
+
+| Leg (per turn) | Price (USD) | ₹ est. | Notes |
+| --- | --- | --- | --- |
+| STT V2, 20 s clip (candidate B) | $0.016/min → **$0.0053** | **₹0.48** | Per-second rounding, mono single channel. 60 free min/mo sit under V1 (confirm V2 coverage before relying on them); $300 new-customer credit once. |
+| Gemini transcribe, 20 s clip (candidate A) | audio in at $0.30/1M tokens | ≈₹0.20–0.30 | Token count per 20 s measured in the bake-off; no separate credential. |
+| Question embedding (`gemini-embedding-2`) | $0.20/1M text tokens | negligible (~50 tokens) | Same as today's text path. |
+| Chat draft (`gemini-3.5-flash-lite`) | $0.30 in / $2.50 out per 1M | ≈₹0.05–0.10 | ~2k-token prompt + ≤512-token draft, same as today's text path. |
+| Evidence verifier (P30, second call) | same model, ≤256 tokens | ≈₹0.03–0.06 | Already paid on today's live text path. |
+| TTS reply, ~500 chars Standard/WaveNet | $4/1M chars → **$0.002** | **₹0.18** | 4M chars/mo free. Neural2 $16/1M, Chirp 3 HD $30/1M — Standard/WaveNet is the pilot default. |
+| **M2 turn total (STT B + chat)** | **≈$0.006** | **≈₹0.55** | Dominated by the 20 s transcription. |
+| **M3 turn total (M2 + Standard TTS)** | **≈$0.008** | **≈₹0.75** | ≈$8 / ~₹720 per 1,000 full voice conversations. |
+
+### V0 transcription bake-off protocol
+
+Same 5 sample clips through both candidates: (1) clear English + product names, (2) Indian-accented English, (3) 3 s background noise, (4) domain terms + codes (e.g. `E-104`), (5) 18–20 s long question near the cap. Score each on: word accuracy vs reference transcript, domain-term accuracy, empty/garbled handling, and measured cost. Confidence/word-timings (B only) count as a tiebreak for the Try-again UX. Winner needs both accuracy parity-or-better and no cost surprise; otherwise single-key simplicity (A) wins ties. Record per-clip transcripts, scores, and the decision in `DECISIONS_AND_OPEN_QUESTIONS.md`. Owner supplies the clips (phone recordings are fine); STT V2 needs a billing-enabled Cloud project before its side can run.
+
 ## Agentic RAG and visitor actions
 
 ### How the patterns compare
