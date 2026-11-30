@@ -97,6 +97,9 @@ importers:
       '@ragbot/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@ragbot/speech':
+        specifier: workspace:*
+        version: link:../../packages/speech
       fastify:
         specifier: ^5.12.8
         version: 5.12.8
@@ -208,6 +211,21 @@ importers:
       zod:
         specifier: ^3.25.76
         version: 3.25.76
+    devDependencies:
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      typescript-eslint:
+        specifier: ^8.74.0
+        version: 8.74.0(eslint@9.39.5)(typescript@5.9.3)
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/node@26.6.11)(happy-dom@21.0.4)(lightningcss@1.33.0)
+
+  packages/speech:
     devDependencies:
       eslint:
         specifier: ^9.39.5

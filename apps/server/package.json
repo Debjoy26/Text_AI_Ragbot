@@ -18,6 +18,7 @@
     "@ragbot/email": "workspace:*",
     "@ragbot/llm": "workspace:*",
     "@ragbot/shared": "workspace:*",
+    "@ragbot/speech": "workspace:*",
     "fastify": "^5.12.8",
     "google-auth-library": "^11.3.4",
     "pg": "^8.23.1",
@@ -31,3 +32,4 @@
     "vitest": "^3.2.7"
   }
 }
+

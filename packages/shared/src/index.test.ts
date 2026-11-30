@@ -17,6 +17,11 @@ import {
   requiresConfirmFor,
   Subscription,
   SubscriptionChange,
+  TranscribeRequest,
+  TranscriptResult,
+  VoiceCapabilities,
+  VoiceErrorCode,
+  VOICE_MAX_AUDIO_BYTES,
 } from "./index.js";
 
 describe("shared contracts", () => {
@@ -192,5 +197,33 @@ describe("tenant key contracts", () => {
     expect(GrantCreate.safeParse({ scope: "view", daysValid: 0, reason: "x" }).success).toBe(false);
     expect(GrantCreate.safeParse({ scope: "view", daysValid: 91, reason: "x" }).success).toBe(false);
     expect(GrantCreate.safeParse({ scope: "view", daysValid: 7 }).success).toBe(false);
+  });
+});
+
+describe("V1 voice contracts", () => {
+  it("gates conversation mode on both voice flags", () => {
+    expect(VoiceCapabilities.safeParse({ voiceInput: true, spokenReplies: true, voiceConversation: true }).success).toBe(true);
+    expect(VoiceCapabilities.safeParse({ voiceInput: true, spokenReplies: false, voiceConversation: false }).success).toBe(true);
+    expect(VoiceCapabilities.safeParse({ voiceInput: false, spokenReplies: false, voiceConversation: false }).success).toBe(true);
+    expect(VoiceCapabilities.safeParse({ voiceInput: false, spokenReplies: true, voiceConversation: true }).success).toBe(false);
+    expect(VoiceCapabilities.safeParse({ voiceInput: true, spokenReplies: true, voiceConversation: true, extra: 1 }).success).toBe(false);
+  });
+
+  it("bounds transcribe requests (mime allowlist, 2 MiB base64 cap)", () => {
+    const ok = { botId: "b1", sessionToken: "s1", idempotencyKey: "550e8400-e29b-41d4-a716-446655440000", mime: "audio/webm", audioBase64: "AAAA" };
+    expect(TranscribeRequest.safeParse(ok).success).toBe(true);
+    expect(TranscribeRequest.safeParse({ ...ok, mime: "audio/mpeg" }).success).toBe(false);
+    expect(TranscribeRequest.safeParse({ ...ok, idempotencyKey: "not-a-uuid" }).success).toBe(false);
+    expect(TranscribeRequest.safeParse({ ...ok, audioBase64: "A".repeat(Math.ceil((VOICE_MAX_AUDIO_BYTES * 4) / 3) + 1) }).success).toBe(false);
+    expect(TranscribeRequest.safeParse({ ...ok, language: "klingon!!" }).success).toBe(false);
+    expect(TranscribeRequest.safeParse({ ...ok, language: "en-IN" }).success).toBe(true);
+  });
+
+  it("shapes transcripts and error codes", () => {
+    expect(TranscriptResult.safeParse({ text: "hello", confidence: 0.9 }).success).toBe(true);
+    expect(TranscriptResult.safeParse({ text: "", confidence: null }).success).toBe(true);
+    expect(TranscriptResult.safeParse({ text: "x".repeat(2001), confidence: null }).success).toBe(false);
+    expect(VoiceErrorCode.safeParse("transcribe_failed").success).toBe(true);
+    expect(VoiceErrorCode.safeParse("nope").success).toBe(false);
   });
 });

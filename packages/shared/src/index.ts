@@ -370,3 +370,70 @@ export const KeyStatus = z.object({
   updatedAt: z.string().datetime().nullable(),
 });
 export type KeyStatus = z.infer<typeof KeyStatus>;
+
+/* ------------------------------------------------------------------ */
+/* V1 voice input (M2 speak-in, read-out). Contracts first: every voice */
+/* route validates these at startup-shaped boundaries; the widget, the  */
+/* server, and the portal/console all import from here — never dup.     */
+/* ------------------------------------------------------------------ */
+
+/** Per-bot voice modes. M1 text is always on and needs no flag. M3 requires M2 + spoken replies. */
+export const VoiceCapabilities = z
+  .object({
+    voiceInput: z.boolean(),
+    spokenReplies: z.boolean(),
+    voiceConversation: z.boolean(),
+  })
+  .strict()
+  .superRefine((v, ctx) => {
+    if (v.voiceConversation && !(v.voiceInput && v.spokenReplies)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "voiceConversation requires voiceInput and spokenReplies" });
+    }
+  });
+export type VoiceCapabilities = z.infer<typeof VoiceCapabilities>;
+
+/** Recorder cap: 20 s / 2 MiB per clip, enforced again server-side pre-decode. */
+export const VOICE_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
+export const VOICE_AUDIO_MIMES = ["audio/webm", "audio/mp4", "audio/ogg", "audio/wav"] as const;
+
+/** What the widget sends to POST /v/voice/transcribe. Audio rides as base64; the server re-checks every bound. */
+export const TranscribeRequest = z
+  .object({
+    botId: z.string().min(1).max(200),
+    sessionToken: z.string().min(1).max(500),
+    /** Retry-safety: the widget generates one UUID per recording; network/app retries reuse it so a double-tap never double-spends budget. */
+    idempotencyKey: z.string().uuid(),
+    mime: z.enum(VOICE_AUDIO_MIMES),
+    audioBase64: z
+      .string()
+      .min(1)
+      .max(Math.ceil((VOICE_MAX_AUDIO_BYTES * 4) / 3)),
+    language: z
+      .string()
+      .regex(/^[a-z]{2}(-[A-Z]{2})?$/, "BCP-47 like en or en-IN")
+      .optional(),
+  })
+  .strict();
+export type TranscribeRequest = z.infer<typeof TranscribeRequest>;
+
+/** What transcription returns: editable text plus an optional confidence signal. Empty text means Try-again/composer. */
+export const TranscriptResult = z
+  .object({
+    text: z.string().max(2000),
+    confidence: z.number().min(0).max(1).nullable(),
+  })
+  .strict();
+export type TranscriptResult = z.infer<typeof TranscriptResult>;
+
+/** Machine-readable voice failure codes (UI maps these to visitor-safe messages). */
+export const VoiceErrorCode = z.enum([
+  "bad_request",
+  "unauthorized",
+  "forbidden",
+  "unsupported_format",
+  "too_large",
+  "key_misconfigured",
+  "quota_exhausted",
+  "transcribe_failed",
+]);
+export type VoiceErrorCode = z.infer<typeof VoiceErrorCode>;

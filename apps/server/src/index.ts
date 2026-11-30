@@ -14,6 +14,7 @@ import { registerKeys } from "./auth/keys.js";
 import { registerGrants } from "./auth/grants.js";
 import { registerManifests, type ManifestService } from "./bots/manifest.js";
 import { registerWebsiteConfig } from "./bots/websiteConfig.js";
+import { registerVoice, type VoiceDeps } from "./voice/voice.js";
 import { authenticateProvider } from "./auth/auth.js";
 import {
   issueSessionToken,
@@ -486,6 +487,7 @@ declare module "fastify" {
 
 export interface AppDeps {
   mailer?: EmailSender;
+  voice?: VoiceDeps;
 }
 
 export function buildApp(deps: AppDeps = {}): FastifyInstance {
@@ -540,6 +542,7 @@ export function buildApp(deps: AppDeps = {}): FastifyInstance {
   registerGrants(app);
   registerManifests(app, stores, env.MANIFEST_SECRET);
   registerWebsiteConfig(app, stores);
+  registerVoice(app, deps.voice);
   const usage = new UsageLedger();
   let pg: PgContext | undefined;
   if (env.STORE_BACKEND === "pg") {
