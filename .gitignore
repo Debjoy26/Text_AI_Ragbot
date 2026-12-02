@@ -9,3 +9,4 @@ packages/db/backups/
 *.log
 .DS_Store
 Thumbs.db
+samples/
