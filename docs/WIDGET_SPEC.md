@@ -11,6 +11,22 @@
 
 Versioned immutable: `/v1.2.3/widget.js` (1-yr immutable). Movable channel `/v1/widget.js` → latest vetted (short cache + purge on release). Install instructions issued post-approval only. Removing snippet removes bot immediately. No secrets/keys/prompts/private data in bundle. Size budget set at implementation (target ≤80 KB gzip, Status: Open). Browser support + CSP + cross-origin documented in portal install guide.
 
+### 1a. Builder compatibility (confirmed 30 Nov 2026)
+
+One plain `<script>` before `</body>` — builder-agnostic by design (Shadow-DOM isolation, no build step, no plugin).
+
+| Builder | Where the tag goes | Note |
+| --- | --- | --- |
+| WordPress | Custom HTML block (footer), Customizer/footer plugin, or Elementor HTML widget | No restrictions |
+| Shopify | `theme.liquid` before `</body>` (Themes → Edit code) | No restrictions |
+| Wix | Settings → Custom Code → Body-end, all pages | No restrictions |
+| Webflow | Settings → Custom Code → Before `</body>` | Paid plan required for custom code |
+| Framer | Site Settings → Custom Code → body end | Paid plan required for custom code |
+| Squarespace | Code Injection → Footer | Paid plan required for custom code |
+| Plain HTML / other | Before `</body>` | — |
+
+Rules: one bot per site (never paste site A's snippet into site B); strict custom CSPs must allow `script-src cdn.<domain>` + `connect-src api.<domain>` (defaults pass); no bubble → check snippet placement, then Origins tab, then subscription.
+
 ## 2. Isolation (Accepted: Shadow DOM)
 
 Shadow DOM for style/DOM isolation at MVP (lower a11y/tooling cost than iframe). Compare recorded Gate 2: iframe wins only if strict host-CSS/JS isolation or `frame-ancestors` sandboxing required. CSP: host must allow `script-src cdn.<domain>`, `connect-src api.<domain>`, `frame-src` none at MVP; document `frame-ancestors` guidance if iframe adopted later. Accessibility: WCAG 2.1 AA — focus trap, Esc close, keyboard nav, aria-live for answers, contrast, reduced-motion.

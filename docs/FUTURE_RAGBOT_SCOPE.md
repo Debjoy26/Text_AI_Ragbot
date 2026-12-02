@@ -105,6 +105,18 @@ The voice pilot includes dictation, spoken replies, and the integrated Voice Con
 
 Same 5 sample clips through both candidates: (1) clear English + product names, (2) Indian-accented English, (3) 3 s background noise, (4) domain terms + codes (e.g. `E-104`), (5) 18–20 s long question near the cap. Score each on: word accuracy vs reference transcript, domain-term accuracy, empty/garbled handling, and measured cost. Confidence/word-timings (B only) count as a tiebreak for the Try-again UX. Winner needs both accuracy parity-or-better and no cost surprise; otherwise single-key simplicity (A) wins ties. Record per-clip transcripts, scores, and the decision in `DECISIONS_AND_OPEN_QUESTIONS.md`. Owner supplies the clips (phone recordings are fine); STT V2 needs a billing-enabled Cloud project before its side can run.
 
+## Portal test bot (test chat)
+
+A **Test chat** panel in the portal Dashboard lets a client try their own bot before installing the snippet: pick the bot, type a question, see the answer with citations and matched sources — the same reply visitors will get. No demo mode; the panel rides the real `/v/session` + `/v/chat` path so the test cannot lie.
+
+| Decision | Rule |
+| --- | --- |
+| Session origin | Test sessions are minted server-side for the tenant's own bots only (portal origin is not a bot origin). A client can test their bots, never anyone else's. |
+| Traffic labeling | Every test turn carries `test:true` on the session: excluded from analytics counts, billed to a separate visible test quota (or unbilled with a rate cap), and never lands in the unanswered review queue. |
+| Debug view | Reply + citations + matched sources + the no-answer path, so "why did it say that?" is answerable pre-install. |
+
+Slice (same skeleton as voice phases): portal tab + test-session endpoint + `test` flag threaded through chat/analytics/unanswered; no DB migration (flag on existing rows), no new credentials. Follows V1.5 in build order unless the owner reprioritizes. Acceptance: cross-tenant test session rejected; test traffic absent from analytics/budgets/unanswered; tested answer identical to the same question via the installed snippet.
+
 ## Agentic RAG and visitor actions
 
 ### How the patterns compare
