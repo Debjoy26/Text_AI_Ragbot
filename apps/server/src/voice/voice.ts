@@ -1,23 +1,27 @@
 import type { FastifyInstance } from "fastify";
 import {
+  isVoiceEffective,
   TranscribeRequest,
   TranscriptResult,
+  VoiceBotSettings,
+  VoiceClientUpdate,
+  VoiceProviderUpdate,
   VOICE_MAX_AUDIO_BYTES,
 } from "@ragbot/shared";
 import { GeminiTranscriber, type Transcriber } from "@ragbot/speech";
 import { assertTenantKeyUsable, resolveGeminiKey } from "../auth/apikeys.js";
+import { authenticateClient, authenticateProvider } from "../auth/auth.js";
 import { originMatches, RateLimiter, verifySessionToken } from "../auth/session.js";
 import { loadEnv } from "../env.js";
 import { IdempotencyCache } from "../runtime/idempotency.js";
-import { audit, requireTenant, type RequestContext } from "../runtime/tenant.js";
+import { audit, auditEvents, requireTenant, type RequestContext } from "../runtime/tenant.js";
 
 export interface VoiceDeps {
   /** Override the transcriber (tests inject fakes; production resolves live). */
   transcriber?: Transcriber;
   /**
-   * Per-bot voice-input eligibility. Defaults to closed: V1.6/V1.7 land the
-   * portal/console flags and the settings store; until then no bot may
-   * transcribe, even with a key configured.
+   * Override the eligibility check (tests). Production reads the per-bot
+   * settings row: provider `allowed` AND client `input`, else closed.
    */
   voiceEnabled?: (botId: string) => boolean;
 }
@@ -78,7 +82,8 @@ export function registerVoice(app: FastifyInstance, deps: VoiceDeps = {}): void 
       } catch {
         return reply.status(503).send({ code: "key_misconfigured", message: "tenant key missing or invalid — contact provider" });
       }
-      const enabled = deps.voiceEnabled ?? (() => false);
+      const enabled =
+        deps.voiceEnabled ?? ((botId: string) => isVoiceEffective(app.stores.voiceSettings.get(botId)));
       if (!enabled(claims.botId)) {
         return reply.status(403).send({ code: "forbidden", message: "voice input not enabled for this bot" });
       }
@@ -135,4 +140,102 @@ export function registerVoice(app: FastifyInstance, deps: VoiceDeps = {}): void 
       return checked.data;
     },
   );
+}
+
+const DEFAULT_VOICE_SETTINGS: VoiceBotSettings = { allowed: false, input: false, language: null };
+
+function voiceView(app: FastifyInstance, botId: string) {
+  const row = app.stores.voiceSettings.get(botId);
+  const settings: VoiceBotSettings = row ?? DEFAULT_VOICE_SETTINGS;
+  const transcribes = auditEventsCount(botId);
+  return { settings, effective: isVoiceEffective(row), usage: { transcribes } };
+}
+
+function auditEventsCount(botId: string): number {
+  // Memory-window usage (V1.7 persists per-second counters). Cheap, exact,
+  // and already bot-scoped via the write-time entity.
+  return auditEvents.filter((e) => e.entity === `bot:${botId}` && e.action === "voice.transcribe").length;
+}
+
+/**
+ * V1.6 flags: provider `allowed` (eligibility + kill switch) and client
+ * `input`/`language` (opt-in). Effective only when both are on. Memory-backed
+ * until V1.7 mirrors to PG — absence means closed (fail safe on reboot).
+ */
+export function registerVoiceSettings(app: FastifyInstance): void {
+  // Provider: read + flip eligibility (allowed=false kills instantly).
+  app.get("/p/bots/:botId/voice", async (req, reply) => {
+    try {
+      await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const { botId } = req.params as { botId: string };
+      if (!app.stores.bots.has(botId)) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      return voiceView(app, botId);
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
+
+  app.post("/p/bots/:botId/voice", async (req, reply) => {
+    try {
+      const ctx = await authenticateProvider(req.headers.authorization, req.headers["cf-access-jwt-assertion"]);
+      const { botId } = req.params as { botId: string };
+      const bot = app.stores.bots.get(botId);
+      if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
+      const parsed = VoiceProviderUpdate.safeParse(req.body);
+      if (!parsed.success) return reply.status(400).send({ code: "bad_request", message: "allowed required" });
+      const prev = app.stores.voiceSettings.get(botId);
+      app.stores.voiceSettings.set(botId, {
+        allowed: parsed.data.allowed,
+        input: prev?.input ?? false,
+        language: prev?.language ?? null,
+        updatedAt: new Date().toISOString(),
+      });
+      audit({ tenantId: bot.tenantId, actor: ctx.actor, role: "provider" }, parsed.data.allowed ? "voice.allow" : "voice.block", `bot:${botId}`);
+      return voiceView(app, botId);
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
+
+  // Client: read effective status; owner-only opt-in + language hint.
+  app.get("/c/bots/:botId/voice", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (s) => app.stores.googleLinks.get(s));
+      const { botId } = req.params as { botId: string };
+      const bot = app.stores.bots.get(botId);
+      if (!bot || bot.tenantId !== ctx.tenantId) {
+        return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      }
+      return voiceView(app, botId);
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
+
+  app.post("/c/bots/:botId/voice", async (req, reply) => {
+    try {
+      const ctx = await authenticateClient(req.headers.authorization, (s) => app.stores.googleLinks.get(s));
+      if (ctx.clientRole !== "owner") {
+        return reply.status(403).send({ code: "forbidden", message: "owner only" });
+      }
+      const { botId } = req.params as { botId: string };
+      const bot = app.stores.bots.get(botId);
+      if (!bot || bot.tenantId !== ctx.tenantId) {
+        return reply.status(403).send({ code: "forbidden", message: "cross-tenant blocked" });
+      }
+      const parsed = VoiceClientUpdate.safeParse(req.body);
+      if (!parsed.success) return reply.status(400).send({ code: "bad_request", message: "input required" });
+      const prev = app.stores.voiceSettings.get(botId);
+      app.stores.voiceSettings.set(botId, {
+        allowed: prev?.allowed ?? false,
+        input: parsed.data.input,
+        language: parsed.data.language ?? prev?.language ?? null,
+        updatedAt: new Date().toISOString(),
+      });
+      audit(ctx, "voice.input", `bot:${botId}`, parsed.data.input ? "on" : "off");
+      return voiceView(app, botId);
+    } catch {
+      return reply.status(401).send({ code: "unauthorized", message: "unauthorized" });
+    }
+  });
 }

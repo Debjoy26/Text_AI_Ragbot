@@ -533,8 +533,39 @@ function BotsTab({ api, reason, setReason, run }: {
       {sub && <Card><p>Plan <strong>{sub.plan}</strong> · <Badge value={sub.status} /> · Ends {new Date(sub.endAt).toLocaleString()}</p></Card>}
       {bot?.botId && <KeyPanel api={api} botId={bot.botId} run={run} />}
       {bot?.botId && <BrandingPanel api={api} botId={bot.botId} run={run} />}
+      {bot?.botId && <VoicePanel api={api} botId={bot.botId} run={run} />}
       {shown.length === 0 && <Card><p style={{ color: "#64748b" }}>{items.length === 0 ? "No bots yet — approve a request first." : `No bots match “${q.trim()}”.`}</p></Card>}
     </div>
+  );
+}
+
+function VoicePanel({ api, botId, run }: {
+  api: ReturnType<typeof createConsole> | null; botId: string;
+  run: (l: string, f: () => Promise<unknown>, r?: () => void, opts?: { quiet?: boolean }) => Promise<unknown>;
+}) {
+  const [view, setView] = useState<{ settings: { allowed: boolean; input: boolean; language: string | null }; effective: boolean; usage: { transcribes: number } } | null>(null);
+  async function refresh() {
+    if (!api || !botId) return;
+    const r = (await run("voice-status", () => api!.voice(botId), undefined, { quiet: true })) as unknown as typeof view | undefined;
+    if (r) setView(r);
+  }
+  useEffect(() => { void refresh(); }, [api, botId]);
+  if (!botId) return null;
+  return (
+    <Card>
+      <h3 style={{ marginTop: 0 }}>Voice input — eligibility + kill switch</h3>
+      <p style={{ color: "#64748b", fontSize: 13 }}>
+        Voice serves this bot only while <strong>allowed here AND opted in by the client</strong> (portal Voice tab).
+        Turning allowed off kills voice instantly; the text bot is unaffected.
+      </p>
+      {!view ? <p style={{ color: "#64748b" }}>Loading…</p> : (
+        <>
+          <p style={{ fontSize: 14 }}>Eligible: <strong>{view.settings.allowed ? "yes" : "no"}</strong> · Client opt-in: <strong>{view.settings.input ? "on" : "off"}{view.settings.language ? ` (${view.settings.language})` : ""}</strong> · Live: <strong>{view.effective ? "yes" : "no"}</strong> · Clips transcribed: <strong>{view.usage.transcribes}</strong></p>
+          <button disabled={!api || view.settings.allowed} onClick={() => run("voice-allow", () => api!.setVoiceAllowed(botId, true)).then(() => refresh())}>Allow voice</button>{" "}
+          <button disabled={!api || !view.settings.allowed} onClick={() => run("voice-block", () => api!.setVoiceAllowed(botId, false)).then(() => refresh())}>Kill voice</button>
+        </>
+      )}
+    </Card>
   );
 }
 

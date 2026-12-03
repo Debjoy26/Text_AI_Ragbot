@@ -49,6 +49,13 @@ export function createConsole(apiBase: string, token: string) {
     ),
   bots: () =>
     call<{ bots: { botId: string; tenantId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }[] }>(`/p/bots`),
+  voice: (botId: string) =>
+    call<{ settings: { allowed: boolean; input: boolean; language: string | null }; effective: boolean; usage: { transcribes: number } }>(`/p/bots/${botId}/voice`),
+  setVoiceAllowed: (botId: string, allowed: boolean) =>
+    call<{ settings: { allowed: boolean; input: boolean; language: string | null }; effective: boolean }>(`/p/bots/${botId}/voice`, {
+      method: "POST",
+      body: JSON.stringify({ allowed }),
+    }),
   clients: () =>
     call<{ clients: { tenantId: string; email: string; orgName: string | null; createdAt: string; bots: { botId: string; publicWidgetId: string; status: string; createdAt: string }[]; status: string }[] }>(`/p/clients`),
   clientGrants: (tenantId: string) =>

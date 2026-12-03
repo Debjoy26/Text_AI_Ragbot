@@ -17,7 +17,9 @@ import {
   requiresConfirmFor,
   Subscription,
   SubscriptionChange,
+  isVoiceEffective,
   TranscribeRequest,
+  VoiceBotSettings,
   TranscriptResult,
   VoiceCapabilities,
   VoiceErrorCode,
@@ -225,5 +227,16 @@ describe("V1 voice contracts", () => {
     expect(TranscriptResult.safeParse({ text: "x".repeat(2001), confidence: null }).success).toBe(false);
     expect(VoiceErrorCode.safeParse("transcribe_failed").success).toBe(true);
     expect(VoiceErrorCode.safeParse("nope").success).toBe(false);
+  });
+
+  it("gates voice on provider-allowed AND client-opted-in", () => {
+    expect(VoiceBotSettings.safeParse({ allowed: true, input: true, language: "bn" }).success).toBe(true);
+    expect(VoiceBotSettings.safeParse({ allowed: false, input: false, language: null }).success).toBe(true);
+    expect(VoiceBotSettings.safeParse({ allowed: true, input: true, language: "xx!!" }).success).toBe(false);
+    expect(isVoiceEffective({ allowed: true, input: true, language: null })).toBe(true);
+    expect(isVoiceEffective({ allowed: true, input: false, language: null })).toBe(false);
+    expect(isVoiceEffective({ allowed: false, input: true, language: null })).toBe(false);
+    expect(isVoiceEffective(null)).toBe(false);
+    expect(isVoiceEffective(undefined)).toBe(false);
   });
 });

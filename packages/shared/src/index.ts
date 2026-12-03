@@ -437,3 +437,37 @@ export const VoiceErrorCode = z.enum([
   "transcribe_failed",
 ]);
 export type VoiceErrorCode = z.infer<typeof VoiceErrorCode>;
+
+/* ------------------------------------------------------------------ */
+/* V1.6 voice flags. Two switches, two owners: the provider gates     */
+/* eligibility (kill switch), the client opts in per bot. Effective   */
+/* only when both are on. Language is a hint, never a lock.           */
+/* ------------------------------------------------------------------ */
+
+/** Per-bot voice settings row (store shape; V1.7 mirrors it to PG). */
+export const VoiceBotSettings = z
+  .object({
+    allowed: z.boolean(),
+    input: z.boolean(),
+    language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/, "BCP-47 like en or en-IN").nullable(),
+  })
+  .strict();
+export type VoiceBotSettings = z.infer<typeof VoiceBotSettings>;
+
+/** Provider console: flip eligibility (allowed=false kills instantly). */
+export const VoiceProviderUpdate = z.object({ allowed: z.boolean() }).strict();
+export type VoiceProviderUpdate = z.infer<typeof VoiceProviderUpdate>;
+
+/** Client portal (owner-only): opt in + optional language hint. */
+export const VoiceClientUpdate = z
+  .object({
+    input: z.boolean(),
+    language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/, "BCP-47 like en or en-IN").nullable().optional(),
+  })
+  .strict();
+export type VoiceClientUpdate = z.infer<typeof VoiceClientUpdate>;
+
+/** Voice serves a bot only when the provider allows it AND the client opted in. */
+export function isVoiceEffective(s: VoiceBotSettings | null | undefined): boolean {
+  return !!s && s.allowed && s.input;
+}

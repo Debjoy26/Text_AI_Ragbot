@@ -91,7 +91,14 @@ export function createClient(apiBase: string, token: string) {
     }),
   bots: () =>
     call<{ bots: { botId: string; publicWidgetId: string; status: string; contact: string | null; createdAt: string }[] }>(`/c/bots`),
-  websiteConfig: (botId: string) =>
+    voice: (botId: string) =>
+      call<{ settings: { allowed: boolean; input: boolean; language: string | null }; effective: boolean; usage: { transcribes: number } }>(`/c/bots/${encodeURIComponent(botId)}/voice`),
+    setVoice: (botId: string, input: boolean, language: string | null) =>
+      call<{ settings: { allowed: boolean; input: boolean; language: string | null }; effective: boolean }>(`/c/bots/${encodeURIComponent(botId)}/voice`, {
+        method: "POST",
+        body: JSON.stringify({ input, language }),
+      }),
+    websiteConfig: (botId: string) =>
     call<{ config: { displayName: string | null; welcomeMessage: string | null; brandColor: string | null; tone: string | null; instructions: string | null; placement: string | null; startersEnabled: boolean | null; visibility: boolean | null; challengeRequired: boolean | null }; brandingAllowed: boolean }>(`/c/config?botId=${encodeURIComponent(botId)}`),
   watermark: (botId: string) =>
     call<{ watermark: { text: string; link: string | null } | null }>(`/m/${encodeURIComponent(botId)}/watermark`),

@@ -15,7 +15,7 @@ declare global {
   }
 }
 
-type Tab = "dashboard" | "service" | "knowledge" | "faqs" | "origins" | "team" | "subscription" | "unanswered" | "install" | "appearance";
+type Tab = "dashboard" | "service" | "knowledge" | "faqs" | "origins" | "team" | "subscription" | "unanswered" | "install" | "appearance" | "voice";
 
 const NULLS = {
   orgName: null, industry: null, websiteUrls: ["https://example.com"], country: null, timezone: null,
@@ -206,6 +206,7 @@ export default function App() {
     { id: "unanswered", label: "Unanswered questions" },
     { id: "install", label: "Install snippet" },
     { id: "appearance", label: "Appearance (provider-managed)" },
+    { id: "voice", label: "Voice input" },
   ];
 
   return (
@@ -251,6 +252,7 @@ export default function App() {
           <div style={{ display: tab === "unanswered" ? undefined : "none" }}><UnansweredTab api={api} botId={botId} run={run} /></div>
           <div style={{ display: tab === "install" ? undefined : "none" }}><InstallTab api={api} apiBase={apiBase} botId={botId} /></div>
           <div style={{ display: tab === "appearance" ? undefined : "none" }}><AppearanceTab api={api} botId={botId} run={run} /></div>
+          <div style={{ display: tab === "voice" ? undefined : "none" }}><VoiceTab api={api} botId={botId} run={run} /></div>
         </main>
       </div>
     </div>
@@ -837,6 +839,48 @@ function AppearanceTab({ api, botId, run }: { api: ReturnType<typeof createClien
             {row("Widget visibility", cfg.visibility === false ? "hidden everywhere" : "visible")}
         {row("Bot check (Turnstile)", cfg.challengeRequired === true ? "required — visitors solve a challenge" : "off — origin + rate limits apply")}
             {row("Watermark", wm === undefined ? "…" : wm ? (wm.link ? `${wm.text} (${wm.link})` : wm.text) : "hidden for this bot")}
+          </>
+        )}
+      </Card>
+    </div>
+  );
+}
+
+const VOICE_LANGS = ["auto", "en", "en-IN", "hi", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa"] as const;
+
+function VoiceTab({ api, botId, run }: { api: ReturnType<typeof createClient> | null; botId: string; run: (l: string, f: () => Promise<unknown>, opts?: { quiet?: boolean }) => Promise<unknown>; }) {
+  const [view, setView] = useState<{ settings: { allowed: boolean; input: boolean; language: string | null }; effective: boolean; usage: { transcribes: number } } | null>(null);
+  const [input, setInput] = useState(false);
+  const [lang, setLang] = useState<string>("auto");
+  async function load() {
+    if (!api || !botId) return;
+    const r = (await run("voice-status", () => api!.voice(botId), { quiet: true })) as unknown as typeof view | undefined;
+    if (r) {
+      setView(r);
+      setInput(r.settings.input);
+      setLang(r.settings.language ?? "auto");
+    }
+  }
+  useEffect(() => { void load(); }, [api, botId]);
+  if (!api || !botId) return <Card><p>Select a bot in Dashboard first.</p></Card>;
+  return (
+    <div>
+      <h2 style={{ marginTop: 0 }}>Voice input</h2>
+      <Card>
+        <p style={{ color: "#64748b", fontSize: 13 }}>Visitors speak, then review the transcript before Send. Only owners can change these settings.</p>
+        {!view ? <p style={{ color: "#64748b" }}>Loading…</p> : (
+          <>
+            <p style={{ margin: "4px 0", fontSize: 14 }}><span style={{ color: "#64748b" }}>Provider eligibility: </span><strong>{view.settings.allowed ? "allowed" : "not allowed — ask your provider"}</strong></p>
+            <p style={{ margin: "4px 0", fontSize: 14 }}><span style={{ color: "#64748b" }}>Status: </span><strong>{view.effective ? "live — visitors can speak" : "off"}</strong></p>
+            <p style={{ margin: "4px 0", fontSize: 14 }}><span style={{ color: "#64748b" }}>Clips transcribed: </span><strong>{view.usage.transcribes}</strong></p>
+            <label><input type="checkbox" checked={input} disabled={!view.settings.allowed} onChange={(e) => setInput(e.target.checked)} /> Let visitors speak (editable transcript before Send)</label>{" "}
+            <label>Language hint{" "}
+              <select value={lang} onChange={(e) => setLang(e.target.value)}>
+                {VOICE_LANGS.map((l) => <option key={l} value={l}>{l === "auto" ? "Auto-detect" : l}</option>)}
+              </select>
+            </label>{" "}
+            <button disabled={!view.settings.allowed} onClick={() => run("voice-save", () => api!.setVoice(botId, input, lang === "auto" ? null : lang)).then(() => load())}>Save</button>
+            {!view.settings.allowed && <p style={{ color: "#64748b", fontSize: 13 }}>The toggle stays off until your provider enables voice for this bot.</p>}
           </>
         )}
       </Card>

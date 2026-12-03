@@ -4,6 +4,7 @@ import type {
   ProvisionResult,
   StoredServiceRequest,
   Subscription,
+  VoiceBotSettings,
   WebsiteConfig,
 } from "@ragbot/shared";
 
@@ -55,6 +56,11 @@ export interface Stores {
   /** Watermark branding — default on for every bot; provider decides content, can turn off per bot on client request. */
   watermark: { text: string; link: string | null };
   watermarkDisabled: Set<string>;
+  /**
+   * V1.6 voice flags per bot (memory until V1.7 mirrors to PG — absence
+   * means closed, so a reboot fails safe to voice-off, never voice-open).
+   */
+  voiceSettings: Map<string, VoiceBotSettings & { updatedAt: string }>;
 }
 
 export const MAX_UNANSWERED = 500;
@@ -86,6 +92,7 @@ export function createStores(): Stores {
     globalAppearance: null,
     watermark: { text: "Powered by RAGbot", link: null },
     watermarkDisabled: new Set<string>(),
+    voiceSettings: new Map(),
   };
 }
 

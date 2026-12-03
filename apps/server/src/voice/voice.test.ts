@@ -161,6 +161,60 @@ describe("POST /v/voice/transcribe (V1 M2)", () => {
     expect(seen).toEqual({ language: "bn" });
   });
 
+  it("gates transcription on provider-allowed AND client-opted-in (no injected override)", async () => {
+    const app = buildApp({ voice: { transcriber: new FakeTranscriber() } });
+    const { botId, publicWidgetId } = await botWithOrigin(app);
+    const sessionToken = await sessionFor(app, publicWidgetId);
+    const talk = (idempotencyKey: string) => app.inject({
+      method: "POST", url: "/v/voice/transcribe", headers: hdr,
+      payload: { botId, sessionToken, idempotencyKey, mime: "audio/webm", audioBase64: clip() },
+    });
+
+    // Closed by default.
+    expect((await talk("660e8400-e29b-41d4-a716-446655440010")).statusCode).toBe(403);
+
+    // Provider allows; client has not opted in → still closed.
+    const allow = await app.inject({ method: "POST", url: `/p/bots/${botId}/voice`, headers: { authorization: PROVIDER }, payload: { allowed: true } });
+    expect(allow.statusCode).toBe(200);
+    expect(allow.json().effective).toBe(false);
+    expect((await talk("660e8400-e29b-41d4-a716-446655440011")).statusCode).toBe(403);
+
+    // Client opts in with a language hint → open, transcript flows.
+    const opt = await app.inject({ method: "POST", url: `/c/bots/${botId}/voice`, headers: { authorization: clientAuth }, payload: { input: true, language: "bn" } });
+    expect(opt.statusCode).toBe(200);
+    expect(opt.json()).toMatchObject({ settings: { allowed: true, input: true, language: "bn" }, effective: true, usage: { transcribes: 0 } });
+    const ok = await talk("660e8400-e29b-41d4-a716-446655440012");
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().text.length).toBeGreaterThan(0);
+
+    // Kill switch: provider flips allowed off → closed immediately.
+    const kill = await app.inject({ method: "POST", url: `/p/bots/${botId}/voice`, headers: { authorization: PROVIDER }, payload: { allowed: false } });
+    expect(kill.json().effective).toBe(false);
+    expect((await talk("660e8400-e29b-41d4-a716-446655440013")).statusCode).toBe(403);
+  });
+
+  it("isolates voice settings per tenant and to owners", async () => {
+    const app = buildApp();
+    const { botId } = await botWithOrigin(app);
+    const member = `Bearer test-client:${TID}:member`;
+    const otherTenant = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
+    const otherAuth = `Bearer test-client:${otherTenant}:owner`;
+
+    const denied = await app.inject({ method: "POST", url: `/c/bots/${botId}/voice`, headers: { authorization: member }, payload: { input: true } });
+    expect(denied.statusCode).toBe(403);
+
+    const cross = await app.inject({ method: "POST", url: `/c/bots/${botId}/voice`, headers: { authorization: otherAuth }, payload: { input: true } });
+    expect(cross.statusCode).toBe(403);
+    const crossRead = await app.inject({ method: "GET", url: `/c/bots/${botId}/voice`, headers: { authorization: otherAuth } });
+    expect(crossRead.statusCode).toBe(403);
+
+    const badLang = await app.inject({ method: "POST", url: `/c/bots/${botId}/voice`, headers: { authorization: clientAuth }, payload: { input: true, language: "not-a-lang!!" } });
+    expect(badLang.statusCode).toBe(400);
+
+    const missing = await app.inject({ method: "GET", url: "/p/bots/nope/voice", headers: { authorization: PROVIDER } });
+    expect(missing.statusCode).toBe(404);
+  });
+
   it("maps provider failure to transcribe_failed with text fallback hint", async () => {
     const app = buildApp({
       voice: {
