@@ -412,6 +412,13 @@ export const TranscribeRequest = z
       .string()
       .regex(/^[a-z]{2}(-[A-Z]{2})?$/, "BCP-47 like en or en-IN")
       .optional(),
+    /**
+     * Client-measured clip length in ms (widget stopwatch). Optional so older
+     * widgets keep working; the server clamps it to the 20 s cap and falls
+     * back to a byte-based estimate when absent. Reported, never trusted
+     * beyond the cap — budgets still gate every call.
+     */
+    durationMs: z.number().int().min(0).max(21000).optional()
   })
   .strict();
 export type TranscribeRequest = z.infer<typeof TranscribeRequest>;

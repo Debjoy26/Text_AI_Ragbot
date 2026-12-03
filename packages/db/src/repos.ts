@@ -476,3 +476,39 @@ export const OutboxRepo = {
     ]);
   },
 };
+
+/**
+ * V1.7 voice flags + per-second ledger. Settings upsert is authoritative
+ * (kill switch must survive rebuilds); usage is an atomic monthly rollup.
+ */
+export interface VoiceSettingsRow {
+  allowed: boolean;
+  input: boolean;
+  language: string | null;
+}
+
+export const VoiceRepo = {
+  async upsertSettings(db: RowsDb, tenantId: string, botId: string, s: VoiceSettingsRow): Promise<void> {
+    await db.query(
+      `INSERT INTO voice_settings (bot_id, tenant_id, allowed, input, language)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (bot_id) DO UPDATE SET
+         tenant_id = EXCLUDED.tenant_id,
+         allowed = EXCLUDED.allowed,
+         input = EXCLUDED.input,
+         language = EXCLUDED.language,
+         updated_at = now()`,
+      [botId, tenantId, s.allowed, s.input, s.language],
+    );
+  },
+  async recordUsage(db: RowsDb, tenantId: string, botId: string, month: string, seconds: number): Promise<void> {
+    await db.query(
+      `INSERT INTO voice_usage_monthly (tenant_id, bot_id, month, clips, input_seconds)
+       VALUES ($1, $2, $3, 1, $4)
+       ON CONFLICT (tenant_id, bot_id, month) DO UPDATE SET
+         clips = voice_usage_monthly.clips + 1,
+         input_seconds = voice_usage_monthly.input_seconds + EXCLUDED.input_seconds`,
+      [tenantId, botId, month, Math.max(0, Math.floor(seconds))],
+    );
+  },
+};

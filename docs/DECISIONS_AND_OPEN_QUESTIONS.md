@@ -77,3 +77,4 @@ Reviewed: tenant isolation (app predicates + RLS SQL, cross-tenant tests API/vec
 
 
 
+- **V1.6–V1.7 voice flags and metering (30 Nov 2026):** per-bot settings split by owner — provider `allowed` (eligibility + instant kill switch) vs client `input` + optional BCP-47 `language` (opt-in, owner-only); effective only when both are on. Settings mirror to PG fail fast (`500 persist_failed`, origins-style) because a silently dropped kill switch is worse than a loud error; usage rollup is fire-and-forget. Metering uses client-reported `durationMs` clamped to the 20 s cap, else a byte-based estimate — documented as estimate until V1.8 measures real clips. Widget accepts only what it knows (public widget id); the server resolves it against the verified session bot. Absence of settings (fresh boot, pre-migration DB) means closed, never open.

@@ -219,6 +219,8 @@ describe("V1 voice contracts", () => {
     expect(TranscribeRequest.safeParse({ ...ok, audioBase64: "A".repeat(Math.ceil((VOICE_MAX_AUDIO_BYTES * 4) / 3) + 1) }).success).toBe(false);
     expect(TranscribeRequest.safeParse({ ...ok, language: "klingon!!" }).success).toBe(false);
     expect(TranscribeRequest.safeParse({ ...ok, language: "en-IN" }).success).toBe(true);
+    expect(TranscribeRequest.safeParse({ ...ok, durationMs: 8500 }).success).toBe(true);
+    expect(TranscribeRequest.safeParse({ ...ok, durationMs: 21001 }).success).toBe(false);
   });
 
   it("shapes transcripts and error codes", () => {

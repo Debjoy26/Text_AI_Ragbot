@@ -118,6 +118,15 @@ describe("backend (pg write-through)", () => {
       intendedUse: null, expectedTraffic: null, plannedSources: null, requestedPlan: null,
     });
     expect(log.some((q) => q.includes("INSERT INTO service_requests"))).toBe(true);
+    await backend.mirrorVoiceSettings(TID, "b", { allowed: true, input: false, language: null });
+    expect(log.some((q) => q.includes("INSERT INTO voice_settings"))).toBe(true);
+    await backend.mirrorVoiceUsage(TID, "b", 12);
+    expect(log.some((q) => q.includes("INSERT INTO voice_usage_monthly"))).toBe(true);
+    const failing = new Backend(createStores(), new UsageLedger(), sink, {
+      pool: { connect: async () => { throw new Error("db down"); } } as unknown as Pool,
+    });
+    // Kill-switch durability: a failed mirror must scream, never silently drop.
+    await expect(failing.mirrorVoiceSettings(TID, "b", { allowed: false, input: false, language: null })).rejects.toThrow("db down");
     await backend.mirrorRequestDecide("r1", TID, "approved", null);
     expect(log.some((q) => q.includes("UPDATE service_requests SET status"))).toBe(true);
     await backend.mirrorSignup({
@@ -148,5 +157,23 @@ describe("backend (pg write-through)", () => {
     expect(log.some((q) => q.includes("INSERT INTO subscriptions"))).toBe(true);
     expect(log.some((q) => q.includes("INSERT INTO tenants"))).toBe(true);
     expect(log.some((q) => q.includes("SET LOCAL app.tenant_id"))).toBe(true);
+  });
+
+  it("hydrates voice flags on boot (absence stays closed)", async () => {
+    const rowsFor = async (text: string) => {
+      if (text.includes("FROM voice_settings")) {
+        return { rows: [{ bot_id: "b", allowed: true, input: true, language: "bn", updated_at: "2026-11-30T00:00:00.000Z" }] };
+      }
+      return { rows: [] };
+    };
+    const pool = {
+      query: vi.fn(rowsFor),
+      connect: async () => ({ query: vi.fn(rowsFor), release: vi.fn() }),
+    } as unknown as Pool;
+    const stores = createStores();
+    const backend = new Backend(stores, new UsageLedger(), new MemoryEmailSink(), { pool });
+    await backend.hydrate();
+    expect(stores.voiceSettings.get("b")).toMatchObject({ allowed: true, input: true, language: "bn" });
+    expect(stores.voiceSettings.has("other")).toBe(false);
   });
 });

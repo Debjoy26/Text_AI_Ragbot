@@ -38,6 +38,8 @@ export const BACKUP_TABLES = [
   "audit_log",
   "tenant_api_keys",
   "global_flags",
+  "voice_settings",
+  "voice_usage_monthly",
 ];
 
 export interface BackupManifest {

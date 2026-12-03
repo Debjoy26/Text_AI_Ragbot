@@ -16,6 +16,7 @@ import {
   TenantRepo,
   UsageRepo,
   UserRepo,
+  VoiceRepo,
   withTenantTx,
 } from "@ragbot/db";
 import type { EmailSender, OutgoingEmail } from "@ragbot/email";
@@ -290,6 +291,21 @@ export class Backend {
         const flagRes = await this.pg.pool.query(`SELECT value FROM global_flags WHERE key = 'llm_stopped'`);
         const v = (flagRes.rows as Record<string, unknown>[])[0];
         if (v) this.stores.flags.llmStopped = String(v.value) === "1";
+      } catch {}
+      // V1.7 voice flags (013 table may not exist on old DBs — non-fatal;
+      // absence means closed, so a pre-migration boot stays voice-off).
+      try {
+        const vsRes = await this.pg.pool.query(`SELECT bot_id, allowed, input, language, updated_at FROM voice_settings`);
+        for (const row of (vsRes.rows as Record<string, unknown>[])) {
+          this.stores.voiceSettings.set(String((row as Record<string, unknown>).bot_id), {
+            allowed: Boolean((row as Record<string, unknown>).allowed),
+            input: Boolean((row as Record<string, unknown>).input),
+            language: (row as Record<string, unknown>).language ? String((row as Record<string, unknown>).language) : null,
+            updatedAt: (row as Record<string, unknown>).updated_at
+              ? new Date((row as Record<string, unknown>).updated_at as string).toISOString()
+              : new Date(0).toISOString(),
+          });
+        }
       } catch {}
     } catch (err) {
       console.error("hydrate failed (non-fatal, starting with empty memory):", err);
@@ -686,6 +702,30 @@ export class Backend {
       );
     } catch (err) {
       console.error("mirrorWatermarkGlobal failed (non-fatal):", err);
+    }
+  }
+
+  /**
+   * Persist voice flags when on PG. THROWS on failure (unlike knowledge mirrors):
+   * a kill switch that silently vanishes is worse than a loud 500 + retry.
+   */
+  async mirrorVoiceSettings(tenantId: string, botId: string, s: { allowed: boolean; input: boolean; language: string | null }): Promise<void> {
+    if (!this.pg) return;
+    await withTenantTx(this.pg.pool, tenantId, async (db) => {
+      await VoiceRepo.upsertSettings(db, tenantId, botId, s);
+    });
+  }
+
+  /** Per-second voice ledger (non-fatal; audit_log stays the source of truth). */
+  async mirrorVoiceUsage(tenantId: string, botId: string, seconds: number): Promise<void> {
+    if (!this.pg) return;
+    try {
+      const month = new Date().toISOString().slice(0, 7);
+      await withTenantTx(this.pg.pool, tenantId, async (db) => {
+        await VoiceRepo.recordUsage(db, tenantId, botId, month, seconds);
+      });
+    } catch (err) {
+      console.error("mirrorVoiceUsage failed (non-fatal):", err);
     }
   }
 

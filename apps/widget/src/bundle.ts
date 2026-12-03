@@ -108,6 +108,7 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
   }
 
   let recorder: VoiceRecorder | null = null;
+  let recStartedAt = 0;
 
   async function ensureSession(): Promise<string | null> {
     try {
@@ -156,11 +157,14 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     if (action === "cancel") {
       recorder?.cancel();
       recorder = null;
+      recStartedAt = 0;
       return;
     }
     if (action === "stop") {
       const rec = recorder;
       recorder = null;
+      const elapsed = recStartedAt ? Date.now() - recStartedAt : 0;
+      recStartedAt = 0;
       if (!rec || !sessionToken) return;
       ui.setThinking(true);
       try {
@@ -170,6 +174,7 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
           botId: args.botId,
           mime: clip.mime,
           audioBase64: bytesToBase64(clip.bytes),
+          durationMs: elapsed > 0 ? Math.min(elapsed, 20000) : undefined,
         });
         if (!res.text.trim()) {
           ui.addMessage("notice", "Couldn't hear anything — try again or type instead.");
@@ -208,6 +213,7 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     recorder = rec;
     try {
       await rec.start(VOICE_MAX_MS, () => void handleMic("stop"));
+      recStartedAt = Date.now();
     } catch (err) {
       recorder = null;
       ui.setRecording(false);

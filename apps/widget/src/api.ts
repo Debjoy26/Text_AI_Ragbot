@@ -70,7 +70,7 @@ export interface TranscriptResult {
 
 export async function postTranscribe(
   cfg: WidgetConfig,
-  args: { sessionToken: string; botId: string; mime: string; audioBase64: string; language?: string },
+  args: { sessionToken: string; botId: string; mime: string; audioBase64: string; language?: string; durationMs?: number },
 ): Promise<TranscriptResult> {
   const res = await fetch(`${cfg.apiBase}/v/voice/transcribe`, {
     method: "POST",

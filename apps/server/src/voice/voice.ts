@@ -137,6 +137,12 @@ export function registerVoice(app: FastifyInstance, deps: VoiceDeps = {}): void 
       }
       audit(ctx, "voice.transcribe", `bot:${claims.botId}`, `${bytes.length}b`);
       voiceIdem.set(voiceKey, checked.data);
+      // Per-second metering: client-reported duration clamped to the cap,
+      // else a conservative byte-based estimate (~16 KB/s opus-class audio).
+      const seconds = parsed.data.durationMs == null
+        ? Math.max(1, Math.ceil(bytes.length / 16000))
+        : Math.max(1, Math.min(21, Math.ceil(parsed.data.durationMs / 1000)));
+      void app.backend.mirrorVoiceUsage(tenantId, claims.botId, seconds).catch(() => {});
       return checked.data;
     },
   );
@@ -184,12 +190,19 @@ export function registerVoiceSettings(app: FastifyInstance): void {
       const parsed = VoiceProviderUpdate.safeParse(req.body);
       if (!parsed.success) return reply.status(400).send({ code: "bad_request", message: "allowed required" });
       const prev = app.stores.voiceSettings.get(botId);
-      app.stores.voiceSettings.set(botId, {
+      const row = {
         allowed: parsed.data.allowed,
         input: prev?.input ?? false,
         language: prev?.language ?? null,
         updatedAt: new Date().toISOString(),
-      });
+      };
+      app.stores.voiceSettings.set(botId, row);
+      try {
+        await app.backend.mirrorVoiceSettings(bot.tenantId, botId, row);
+      } catch (err) {
+        console.error("mirrorVoiceSettings failed:", err);
+        return reply.status(500).send({ code: "persist_failed", message: "voice flag saved in memory but not in the database — retry, and check the database before relying on it" });
+      }
       audit({ tenantId: bot.tenantId, actor: ctx.actor, role: "provider" }, parsed.data.allowed ? "voice.allow" : "voice.block", `bot:${botId}`);
       return voiceView(app, botId);
     } catch {
@@ -226,12 +239,19 @@ export function registerVoiceSettings(app: FastifyInstance): void {
       const parsed = VoiceClientUpdate.safeParse(req.body);
       if (!parsed.success) return reply.status(400).send({ code: "bad_request", message: "input required" });
       const prev = app.stores.voiceSettings.get(botId);
-      app.stores.voiceSettings.set(botId, {
+      const row = {
         allowed: prev?.allowed ?? false,
         input: parsed.data.input,
         language: parsed.data.language ?? prev?.language ?? null,
         updatedAt: new Date().toISOString(),
-      });
+      };
+      app.stores.voiceSettings.set(botId, row);
+      try {
+        await app.backend.mirrorVoiceSettings(ctx.tenantId as string, botId, row);
+      } catch (err) {
+        console.error("mirrorVoiceSettings failed:", err);
+        return reply.status(500).send({ code: "persist_failed", message: "voice flag saved in memory but not in the database — retry, and check the database before relying on it" });
+      }
       audit(ctx, "voice.input", `bot:${botId}`, parsed.data.input ? "on" : "off");
       return voiceView(app, botId);
     } catch {

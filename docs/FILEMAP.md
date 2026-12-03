@@ -76,7 +76,7 @@
 | `src/backup-cli.ts` | Real dump run (`pnpm backup [outdir]`): JSON-per-table + manifest + self-verify. |
 | `src/restore-cli.ts` | Scratch-only restore (`RESTORE_TARGET_URL` + `YES` guard, refuses live target). |
 | `src/pg.ts` | `withTenantTx()` — transactions with `SET LOCAL app.tenant_id` (session pooler only, never transaction mode). |
-| `src/repos.ts` | PG repositories: Tenant/Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox (tenant-bound SQL). |
+| `src/repos.ts` | PG repositories: Tenant/Bot/Subscription/Origin/Request/Knowledge/Faq/Usage/Message/Outbox/Voice (tenant-bound SQL). |
 | `src/repos.test.ts` / `src/pg.test.ts` | Repo SQL-shape tests + tenant-context/rollback tests (fake client; live run staging-gated). |
 | `src/*.test.ts` | Tenant guards, migration order + skip-if-applied, runner commit/rollback, backup round-trip + refusals, no-destructive-SQL guardrail (fake client). |
 | `package.json` / `tsconfig.json` / `eslint.config.mjs` | As above, plus `pg` driver dep and the `migrate` + `backup` scripts. |
@@ -146,6 +146,14 @@ Start at `src/index.ts` for route registration. Each group below keeps its imple
 | `rag.ts`, `rag.test.ts` | Safe fetching, contextual chunking, atomic document activation, vector similarity, and citation validation. |
 | `retrieval.ts` | BM25 keyword ranking, exact identifiers, and rank fusion within a bot. |
 | `matrix.test.ts`, `raw-leak.test.ts` | Cross-site behavior and protection against raw markup in visitor replies. |
+
+### Voice input M2 (`src/voice/`, `packages/speech/`)
+
+| Files | Purpose |
+|---|---|
+| `src/voice/voice.ts`, `voice.test.ts` | `POST /v/voice/transcribe` (session/bot/origin/budget/eligibility/idempotency gates) + provider `allowed` / client `input`+`language` settings endpoints with bot-scoped usage. |
+| `packages/speech/src/index.ts` (+ test) | `Transcriber` + deterministic `FakeTranscriber` + key-injected `GeminiTranscriber` (pinned chat model, optional verbatim language hint). |
+| `apps/widget/src/voice.ts` (+ test) | Browser capture: MIME probe, bounded `VoiceRecorder` (auto-stop, cancel, no background capture), base64 encode. Mic UI lives in `ui.ts`; wiring in `bundle.ts`. |
 
 ### Runtime and operations (`src/runtime/`)
 

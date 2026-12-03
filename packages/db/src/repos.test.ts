@@ -14,6 +14,7 @@ import {
   TenantRepo,
   UsageRepo,
   UserRepo,
+  VoiceRepo,
   type RowsDb,
 } from "./repos.js";
 
@@ -198,5 +199,22 @@ describe("pg repositories (fake client)", () => {
     const log: string[] = [];
     await BotRepo.setContact(fakeDb([], log), "b", "help@x.y");
     expect(log[0]).toContain("UPDATE bots SET contact");
+  });
+
+  it("upserts voice settings and rolls up per-second usage", async () => {
+    const log: string[] = [];
+    const db = fakeDb([], log);
+    await VoiceRepo.upsertSettings(db, "t", "b", { allowed: true, input: true, language: "bn" });
+    expect(log[0]).toContain("INSERT INTO voice_settings");
+    expect(log[0]).toContain("ON CONFLICT (bot_id)");
+    const params = vi.mocked(db.query).mock.calls.at(-1)?.[1];
+    expect(params).toEqual(["b", "t", true, true, "bn"]);
+    await VoiceRepo.recordUsage(db, "t", "b", "2026-11", 12.7);
+    expect(log[1]).toContain("INSERT INTO voice_usage_monthly");
+    expect(log[1]).toContain("ON CONFLICT (tenant_id, bot_id, month)");
+    expect(vi.mocked(db.query).mock.calls.at(-1)?.[1]).toEqual(["t", "b", "2026-11", 12]);
+    // Seconds floor at zero — negative input can never decrement the ledger.
+    await VoiceRepo.recordUsage(db, "t", "b", "2026-11", -5);
+    expect(vi.mocked(db.query).mock.calls.at(-1)?.[1]?.[3]).toBe(0);
   });
 });
