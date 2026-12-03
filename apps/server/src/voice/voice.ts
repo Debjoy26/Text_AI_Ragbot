@@ -52,7 +52,12 @@ export function registerVoice(app: FastifyInstance, deps: VoiceDeps = {}): void 
       } catch {
         return reply.status(401).send({ code: "unauthorized", message: "invalid session" });
       }
-      if (claims.botId !== parsed.data.botId) {
+      // The widget only knows the public widget ID; resolve either form to the
+      // internal bot and require it to equal the verified session bot.
+      const claimed =
+        app.stores.bots.get(parsed.data.botId) ??
+        [...app.stores.bots.values()].find((b) => b.publicWidgetId === parsed.data.botId);
+      if (!claimed || claimed.botId !== claims.botId) {
         return reply.status(403).send({ code: "forbidden", message: "session bound to another bot" });
       }
       const origin = req.headers.origin ?? req.headers.referer;
@@ -116,7 +121,7 @@ export function registerVoice(app: FastifyInstance, deps: VoiceDeps = {}): void 
         })();
       let out: { text: string; confidence: number | null };
       try {
-        out = await transcriber.transcribe(new Uint8Array(bytes), parsed.data.mime);
+        out = await transcriber.transcribe(new Uint8Array(bytes), parsed.data.mime, { language: parsed.data.language });
       } catch (err) {
         console.error("transcribe failed:", err instanceof Error ? err.message : err);
         return reply.status(502).send({ code: "transcribe_failed", message: "transcription failed — try again or type instead" });

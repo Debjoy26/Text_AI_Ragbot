@@ -12,9 +12,12 @@ export type PanelState =
   | "expanded"
   | "service-unavailable";
 
+export type MicAction = "start" | "stop" | "cancel";
+
 export interface WidgetCallbacks {
   onOpen: () => void;
   onSend: (text: string) => void;
+  onMic: (action: MicAction) => void;
 }
 
 const CSS = `
@@ -47,6 +50,10 @@ const CSS = `
 .rb-form { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid #e5e7eb; }
 .rb-form input { flex: 1; min-width: 0; padding: 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; font-size: 16px; }
 .rb-form button { padding: 8px 12px; border: 0; border-radius: 8px; background: #1d4ed8; color: #fff; cursor: pointer; flex-shrink: 0; }
+.rb-mic[data-recording="1"] { background: #dc2626; }
+.rb-micCancel { background: #6b7280 !important; }
+.rb-rec { font-size: 12px; color: #dc2626; padding: 0 12px 4px; display: none; }
+.rb-rec[data-on="1"] { display: block; }
 .rb-form button:focus-visible, .rb-form input:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 1px; }
 .rb-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0 2px; }
 .rb-sug { padding: 6px 10px; border: 1px solid #d1d5db; border-radius: 16px; background: #f8fafc; color: #1e293b; font: 13px/1 system-ui; cursor: pointer; }
@@ -68,6 +75,12 @@ export interface WidgetUI {
   addMessage: (from: "bot" | "user" | "notice", text: string) => void;
   addSuggestions: (suggestions: string[]) => void;
   setThinking: (on: boolean) => void;
+  /** Hide the mic on browsers without recording support. */
+  setMicSupported: (supported: boolean) => void;
+  /** Bundle-driven recording state (rollback on start failure, auto-stop). */
+  setRecording: (on: boolean) => void;
+  /** M2: transcript lands in the editable composer, never auto-sent. */
+  setDraft: (text: string) => void;
   applyConfig: (cfg: { displayName?: string | null; brandColor?: string | null; placement?: string | null }) => void;
   setVisible: (visible: boolean) => void;
   setWatermark: (w: { text: string; link: string | null } | null) => void;
@@ -117,7 +130,8 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
   panel.innerHTML = `
     <div class="rb-head"><span>RAGbot</span><button type="button" aria-label="Minimize chat">–</button></div>
     <div class="rb-list" aria-live="polite"></div>
-    <form class="rb-form"><input type="text" aria-label="Your message" placeholder="Ask a question…" /><button type="submit">Send</button></form>
+    <div class="rb-rec" data-on="0" role="status">● Recording… tap stop when done</div>
+    <form class="rb-form"><button type="button" class="rb-mic" aria-label="Record voice message">🎤</button><button type="button" class="rb-micCancel" aria-label="Cancel recording" style="display:none">✕</button><input type="text" aria-label="Your message" placeholder="Ask a question…" /><button type="submit">Send</button></form>
     <div class="rb-watermark" style="display:none"></div>`;
   root.appendChild(panel);
 
@@ -125,6 +139,22 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
   const form = panel.querySelector(".rb-form") as HTMLFormElement;
   const input = panel.querySelector("input") as HTMLInputElement;
   const minBtn = panel.querySelector(".rb-head button") as HTMLButtonElement;
+  const micBtn = panel.querySelector(".rb-mic") as HTMLButtonElement;
+  const micCancel = panel.querySelector(".rb-micCancel") as HTMLButtonElement;
+  const recNote = panel.querySelector(".rb-rec") as HTMLElement;
+  let recording = false;
+
+  const setRecordingUI = (on: boolean) => {
+    recording = on;
+    micBtn.setAttribute("data-recording", on ? "1" : "0");
+    micBtn.textContent = on ? "⏹" : "🎤";
+    micBtn.setAttribute("aria-label", on ? "Stop recording" : "Record voice message");
+    micCancel.style.display = on ? "" : "none";
+    recNote.setAttribute("data-on", on ? "1" : "0");
+    input.disabled = on;
+    input.placeholder = on ? "Listening…" : "Ask a question…";
+    if (!on) input.focus();
+  };
 
   btn.addEventListener("click", () => {
     panel.setAttribute("data-state", "expanded");
@@ -133,6 +163,11 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
     input.focus();
   });
   const minimize = () => {
+    // Never capture in the background: minimizing cancels an active clip.
+    if (recording) {
+      setRecordingUI(false);
+      cb.onMic("cancel");
+    }
     panel.setAttribute("data-state", "minimized");
     btn.setAttribute("aria-label", "Open chat");
   };
@@ -149,6 +184,20 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
     if (!text) return;
     input.value = "";
     cb.onSend(text);
+  });
+  micBtn.addEventListener("click", () => {
+    if (recording) {
+      setRecordingUI(false);
+      cb.onMic("stop");
+    } else {
+      setRecordingUI(true);
+      cb.onMic("start");
+    }
+  });
+  micCancel.addEventListener("click", () => {
+    if (!recording) return;
+    setRecordingUI(false);
+    cb.onMic("cancel");
   });
 
   return {
@@ -195,6 +244,16 @@ export function createWidgetUI(host: HTMLElement, cb: WidgetCallbacks): WidgetUI
       }
       list.appendChild(wrap);
       list.scrollTop = list.scrollHeight;
+    },
+    setMicSupported: (supported) => {
+      micBtn.style.display = supported ? "" : "none";
+    },
+    setRecording: (on) => {
+      setRecordingUI(on);
+    },
+    setDraft: (text) => {
+      input.value = text;
+      input.focus();
     },
     setThinking: (on) => {
       const existing = list.querySelector('[data-thinking="1"]');

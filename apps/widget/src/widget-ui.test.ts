@@ -9,7 +9,7 @@ describe("widget UI", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const onSend = vi.fn();
-    const ui = createWidgetUI(host, { onOpen: () => {}, onSend });
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend, onMic: () => {} });
     const btn = ui.root.querySelector(".rb-btn") as HTMLButtonElement;
     btn.click();
     expect(ui.root.querySelector(".rb-panel")?.getAttribute("data-state")).toBe("expanded");
@@ -24,7 +24,7 @@ describe("widget UI", () => {
     document.body.innerHTML = "";
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {} });
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {}, onMic: () => {} });
     ui.addMessage("bot", "Returns within 30 days.");
     const list = ui.root.querySelector(".rb-list") as HTMLElement;
     expect(list.getAttribute("aria-live")).toBe("polite");
@@ -35,7 +35,7 @@ describe("widget UI", () => {
   it("shows service-unavailable with a notice and minimizes on Escape", () => {    document.body.innerHTML = "";
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {} });
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {}, onMic: () => {} });
     ui.setState("service-unavailable");
     expect(ui.root.querySelector(".rb-panel")?.getAttribute("data-state")).toBe("service-unavailable");
     expect(ui.root.textContent).toContain("currently unavailable");
@@ -208,3 +208,63 @@ describe("widget UI", () => {
     }
   });
 });
+
+describe("voice mic UI (V1.5 M2)", () => {
+  it("hides the mic when recording is unsupported, shows it otherwise", () => {
+    document.body.innerHTML = "";
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {}, onMic: () => {} });
+    const mic = ui.root.querySelector(".rb-mic") as HTMLButtonElement;
+    ui.setMicSupported(false);
+    expect(mic.style.display).toBe("none");
+    ui.setMicSupported(true);
+    expect(mic.style.display).toBe("");
+  });
+
+  it("toggles recording state and fires start/stop/cancel", () => {
+    document.body.innerHTML = "";
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const actions: string[] = [];
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {}, onMic: (a) => actions.push(a) });
+    const mic = ui.root.querySelector(".rb-mic") as HTMLButtonElement;
+    const cancel = ui.root.querySelector(".rb-micCancel") as HTMLButtonElement;
+    mic.click();
+    expect(actions).toEqual(["start"]);
+    expect(mic.getAttribute("aria-label")).toBe("Stop recording");
+    mic.click();
+    expect(actions).toEqual(["start", "stop"]);
+    mic.click();
+    cancel.click();
+    expect(actions).toEqual(["start", "stop", "start", "cancel"]);
+  });
+
+  it("puts the transcript in the editable composer, never auto-sends", () => {
+    document.body.innerHTML = "";
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const sent: string[] = [];
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: (t) => sent.push(t), onMic: () => {} });
+    ui.setDraft("do you offer refunds?");
+    const input = ui.root.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("do you offer refunds?");
+    expect(sent).toEqual([]);
+  });
+
+  it("cancels recording on minimize (never captures in background)", () => {
+    document.body.innerHTML = "";
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const actions: string[] = [];
+    const ui = createWidgetUI(host, { onOpen: () => {}, onSend: () => {}, onMic: (a) => actions.push(a) });
+    (ui.root.querySelector(".rb-mic") as HTMLButtonElement).click();
+    expect(actions).toEqual(["start"]);
+    const panel = ui.root.querySelector(".rb-panel") as HTMLElement;
+    panel.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(actions).toEqual(["start", "cancel"]);
+    expect(panel.getAttribute("data-state")).toBe("minimized");
+  });
+});
+
+

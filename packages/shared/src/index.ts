@@ -396,7 +396,7 @@ export type VoiceCapabilities = z.infer<typeof VoiceCapabilities>;
 export const VOICE_MAX_AUDIO_BYTES = 2 * 1024 * 1024;
 export const VOICE_AUDIO_MIMES = ["audio/webm", "audio/mp4", "audio/ogg", "audio/wav"] as const;
 
-/** What the widget sends to POST /v/voice/transcribe. Audio rides as base64; the server re-checks every bound. */
+/** What the widget sends to POST /v/voice/transcribe. Audio rides as base64; the server re-checks every bound. botId accepts the internal id or the public widget id (the widget only knows the latter); the server requires it to equal the verified session bot. */
 export const TranscribeRequest = z
   .object({
     botId: z.string().min(1).max(200),

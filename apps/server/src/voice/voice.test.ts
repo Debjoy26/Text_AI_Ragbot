@@ -57,6 +57,18 @@ describe("POST /v/voice/transcribe (V1 M2)", () => {
     expect(res.json().code).toBe("forbidden");
   });
 
+  it("accepts the public widget id the widget actually knows", async () => {
+    const app = buildApp({ voice: { transcriber: new FakeTranscriber(), voiceEnabled: () => true } });
+    const { publicWidgetId } = await botWithOrigin(app);
+    const sessionToken = await sessionFor(app, publicWidgetId);
+    const res = await app.inject({
+      method: "POST", url: "/v/voice/transcribe", headers: hdr,
+      payload: { botId: publicWidgetId, sessionToken, idempotencyKey: "554e8400-e29b-41d4-a716-446655440004", mime: "audio/webm", audioBase64: clip() },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().text.length).toBeGreaterThan(0);
+  });
+
   it("rejects bad sessions, cross-bot sessions, and origin mismatch", async () => {
     const app = buildApp({ voice: { transcriber: new FakeTranscriber(), voiceEnabled: () => true } });
     const { botId, publicWidgetId } = await botWithOrigin(app);
@@ -129,6 +141,24 @@ describe("POST /v/voice/transcribe (V1 M2)", () => {
     expect(second.statusCode).toBe(200);
     expect(second.json()).toEqual(first.json());
     expect(calls).toBe(1);
+  });
+
+  it("forwards the request language hint to the transcriber", async () => {
+    let seen: unknown;
+    const app = buildApp({
+      voice: {
+        voiceEnabled: () => true,
+        transcriber: { transcribe: async (...a: unknown[]) => { seen = a[2]; return { text: "ashakori bhalo achho?", confidence: null }; } },
+      },
+    });
+    const { botId, publicWidgetId } = await botWithOrigin(app);
+    const sessionToken = await sessionFor(app, publicWidgetId);
+    const res = await app.inject({
+      method: "POST", url: "/v/voice/transcribe", headers: hdr,
+      payload: { botId, sessionToken, idempotencyKey: "553e8400-e29b-41d4-a716-446655440003", mime: "audio/webm", audioBase64: clip(), language: "bn" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(seen).toEqual({ language: "bn" });
   });
 
   it("maps provider failure to transcribe_failed with text fallback hint", async () => {

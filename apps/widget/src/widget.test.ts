@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { evaluateAnswer } from "./gate.js";
 import { matchFaq } from "./matcher.js";
-import { createSession } from "./api.js";
+import { createSession, postTranscribe } from "./api.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -71,6 +71,24 @@ describe("widget answer gate", () => {
         { publicWidgetId: "w_x", origin: "example.com", challenge: "test-turnstile-pass" },
       ),
     ).rejects.toThrow(/challenge_required/);
+  });
+
+  it("transcribes audio and surfaces server codes", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ text: "hello bot", confidence: 0.9 }), { status: 200 })),
+    );
+    const cfg = { cdnBase: "https://cdn.example.com", apiBase: "https://api.example.com", botId: "w_x" };
+    const out = await postTranscribe(cfg, { sessionToken: "s", botId: "w_x", mime: "audio/webm", audioBase64: "AAAA" });
+    expect(out).toEqual({ text: "hello bot", confidence: 0.9 });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ code: "forbidden" }), { status: 403 })),
+    );
+    await expect(
+      postTranscribe(cfg, { sessionToken: "s", botId: "w_x", mime: "audio/webm", audioBase64: "AAAA" }),
+    ).rejects.toThrow(/forbidden/);
   });
 
   it("refuses past expiry and when suspended (fail closed)", () => {

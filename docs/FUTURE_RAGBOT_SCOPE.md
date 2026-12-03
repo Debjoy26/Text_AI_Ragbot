@@ -74,6 +74,8 @@ Three modes coexist on one snippet and one backend — phases add modes, never r
 
 Spoken replies (Play reply / read-aloud toggle) are the shared output piece M3 needs and M1 can borrow for typed questions.
 
+**Multilingual rule (agreed 30 Nov 2026):** a visitor may speak any language. The pipeline transcribes verbatim in the source language (never force English), retrieves cross-lingually against the bot's knowledge, and replies in the visitor's language with citations. Transcript stays in the original script; translation happens through understanding, not through rewriting the visitor's words. Acceptance: Bengali/Hindi-mixed clips transcribe without language lock; a non-English question grounds in English knowledge and answers in the visitor's language. Embedding cross-lingual quality is verified in the V1.8 pilot, not assumed.
+
 Every phase follows the same skeleton: contracts (`packages/shared`) → fakes (`packages/speech`, zero paid calls in CI) → server slice (routes + auth/eligibility/budgets) → widget slice (UI + fallbacks) → portal/console slice (toggles, usage, kill switch) → DB slice if needed (plain-SQL migration, RLS, tenant predicates) → proof (lint + `tsc` + Vitest + secret-scan, one-origin staging pilot) → owner gate before the next phase.
 
 | Phase | Build | Acceptance |

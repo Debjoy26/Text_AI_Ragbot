@@ -63,6 +63,31 @@ export async function createSession(
   return body.sessionToken;
 }
 
+export interface TranscriptResult {
+  text: string;
+  confidence: number | null;
+}
+
+export async function postTranscribe(
+  cfg: WidgetConfig,
+  args: { sessionToken: string; botId: string; mime: string; audioBase64: string; language?: string },
+): Promise<TranscriptResult> {
+  const res = await fetch(`${cfg.apiBase}/v/voice/transcribe`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ...args, idempotencyKey: crypto.randomUUID() }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { code?: string };
+    throw new Error(body.code ?? `transcribe ${res.status}`);
+  }
+  const body = (await res.json()) as { text?: unknown; confidence?: unknown };
+  return {
+    text: typeof body.text === "string" ? body.text : "",
+    confidence: typeof body.confidence === "number" ? body.confidence : null,
+  };
+}
+
 export interface ChatResult {
   reply: string;
   citations: string[];

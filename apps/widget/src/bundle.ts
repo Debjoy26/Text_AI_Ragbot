@@ -5,10 +5,11 @@
  * Every cached answer requires fresh valid status; fail closed past expiry.
  */
 import { isStatusValidForFaq, STATUS_TTL_SECONDS, type Manifest, type StatusToken } from "@ragbot/shared";
-import { createSession, fetchManifest, fetchStatus, fetchWatermark, fetchWebsiteConfig, postChat, type WidgetConfig } from "./api.js";
+import { createSession, fetchManifest, fetchStatus, fetchWatermark, fetchWebsiteConfig, postChat, postTranscribe, type WidgetConfig } from "./api.js";
 import { evaluateAnswer } from "./gate.js";
 import { matchFaq } from "./matcher.js";
-import { createWidgetUI } from "./ui.js";
+import { createWidgetUI, type MicAction } from "./ui.js";
+import { bytesToBase64, pickMime, VOICE_MAX_MS, VoiceRecorder } from "./voice.js";
 
 export { matchFaq };
 
@@ -42,8 +43,10 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
   const ui = createWidgetUI(host, {
     onOpen: () => {},
     onSend: (text) => void handleSend(text),
+    onMic: (action) => void handleMic(action),
   });
   ui.setState("loading");
+  ui.setMicSupported(pickMime() !== null);
 
   async function refreshStatus(): Promise<StatusToken> {
     status = await fetchStatus(cfg);
@@ -101,6 +104,121 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
       ui.addSuggestions([]);
     } finally {
       ui.setThinking(false);
+    }
+  }
+
+  let recorder: VoiceRecorder | null = null;
+
+  async function ensureSession(): Promise<string | null> {
+    try {
+      await refreshStatus();
+    } catch {
+      ui.addMessage("notice", "Could not reach the service. Please try again later.");
+      return null;
+    }
+    try {
+      sessionToken ??= await createSession(cfg, {
+        publicWidgetId: args.botId,
+        origin: window.location.hostname,
+        challenge: args.challenge ?? "test-turnstile-pass",
+      });
+      return sessionToken;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (/challenge_required/.test(msg)) {
+        ui.addMessage("notice", "Security check failed — please reload the page and try again.");
+      } else {
+        ui.addMessage("notice", "Could not start a session. Please reload and try again.");
+      }
+      return null;
+    }
+  }
+
+  function transcribeErrorNotice(msg: string): void {
+    if (/forbidden/.test(msg)) {
+      ui.addMessage("notice", "Voice input isn't enabled for this bot yet — please type instead.");
+    } else if (/quota_exhausted/.test(msg)) {
+      ui.addMessage("notice", "Voice budget exhausted — please type instead.");
+    } else if (/rate_limited/.test(msg)) {
+      ui.addMessage("notice", "Slow down — please try again in a moment.");
+    } else if (/transcribe_failed/.test(msg)) {
+      ui.addMessage("notice", "Couldn't understand that — try again or type instead.");
+    } else if (/too_large/.test(msg)) {
+      ui.addMessage("notice", "That clip was too long — keep it under 20 seconds.");
+    } else if (/unauthorized/.test(msg)) {
+      ui.addMessage("notice", "Session expired — please reload the page and try again.");
+    } else {
+      ui.addMessage("notice", "Something went wrong. Please try again or type instead.");
+    }
+  }
+
+  async function handleMic(action: MicAction): Promise<void> {
+    if (action === "cancel") {
+      recorder?.cancel();
+      recorder = null;
+      return;
+    }
+    if (action === "stop") {
+      const rec = recorder;
+      recorder = null;
+      if (!rec || !sessionToken) return;
+      ui.setThinking(true);
+      try {
+        const clip = await rec.stop();
+        const res = await postTranscribe(cfg, {
+          sessionToken,
+          botId: args.botId,
+          mime: clip.mime,
+          audioBase64: bytesToBase64(clip.bytes),
+        });
+        if (!res.text.trim()) {
+          ui.addMessage("notice", "Couldn't hear anything — try again or type instead.");
+        } else {
+          // M2: transcript lands in the editable composer, never auto-sent.
+          ui.setDraft(res.text);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg === "empty-clip") {
+          ui.addMessage("notice", "Couldn't hear anything — try again or type instead.");
+        } else if (msg === "too-long") {
+          ui.addMessage("notice", "That clip was too long — keep it under 20 seconds.");
+        } else {
+          transcribeErrorNotice(msg);
+        }
+      } finally {
+        ui.setThinking(false);
+      }
+      return;
+    }
+    // start
+    const mime = pickMime();
+    if (!mime) {
+      ui.setMicSupported(false);
+      ui.setRecording(false);
+      ui.addMessage("notice", "Voice recording isn't supported in this browser — please type instead.");
+      return;
+    }
+    const tok = await ensureSession();
+    if (!tok) {
+      ui.setRecording(false);
+      return;
+    }
+    const rec = new VoiceRecorder(mime);
+    recorder = rec;
+    try {
+      await rec.start(VOICE_MAX_MS, () => void handleMic("stop"));
+    } catch (err) {
+      recorder = null;
+      ui.setRecording(false);
+      const msg = err instanceof Error ? err.message : "";
+      if (msg === "mic-denied") {
+        ui.addMessage("notice", "Microphone is blocked — allow access in the browser address bar, or type instead.");
+      } else if (msg === "mic-unavailable") {
+        ui.addMessage("notice", "No microphone found — please type instead.");
+      } else {
+        ui.addMessage("notice", "Recording failed — please type instead.");
+      }
     }
   }
 

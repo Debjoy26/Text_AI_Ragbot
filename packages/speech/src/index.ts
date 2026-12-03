@@ -15,7 +15,7 @@ export interface Transcript {
 }
 
 export interface Transcriber {
-  transcribe(audio: Uint8Array, mime: string): Promise<Transcript>;
+  transcribe(audio: Uint8Array, mime: string, opts?: { language?: string }): Promise<Transcript>;
 }
 
 /** Deterministic canned transcripts — stable across runs, no network, no keys. */
@@ -52,7 +52,12 @@ export class GeminiTranscriber implements Transcriber {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async transcribe(audio: Uint8Array, mime: string): Promise<Transcript> {
+  async transcribe(audio: Uint8Array, mime: string, opts?: { language?: string }): Promise<Transcript> {
+    // Optional BCP-47 hint (e.g. "bn"): steers mixed-language clips toward the
+    // right script without ever translating — transcription stays verbatim.
+    const prompt = opts?.language
+      ? `${TRANSCRIBE_PROMPT} The speaker uses ${opts.language}; keep every language and script as heard.`
+      : TRANSCRIBE_PROMPT;
     const res = await this.fetchImpl(
       `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent?key=${encodeURIComponent(this.apiKey)}`,
       {
@@ -62,7 +67,7 @@ export class GeminiTranscriber implements Transcriber {
           contents: [
             {
               parts: [
-                { text: TRANSCRIBE_PROMPT },
+                { text: prompt },
                 { inlineData: { mimeType: mime, data: Buffer.from(audio).toString("base64") } },
               ],
             },

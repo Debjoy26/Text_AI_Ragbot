@@ -52,4 +52,16 @@ describe("GeminiTranscriber (stubbed REST — zero spend)", () => {
     const out = await new GeminiTranscriber("k").transcribe(new Uint8Array([9]), "audio/webm");
     expect(out.text).toBe("");
   });
+
+  it("forwards a language hint into the prompt without translating", async () => {
+    let sentBody = "";
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: { body?: unknown }) => {
+      sentBody = String(init.body ?? "");
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ashakori bhalo achho?" }] } }] }), { status: 200 });
+    }));
+    const out = await new GeminiTranscriber("k").transcribe(new Uint8Array([1, 2]), "audio/webm", { language: "bn" });
+    expect(out.text).toBe("ashakori bhalo achho?");
+    expect(sentBody).toContain("bn");
+    expect(sentBody).not.toContain("translat");
+  });
 });
