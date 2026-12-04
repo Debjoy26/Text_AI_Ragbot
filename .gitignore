@@ -10,3 +10,4 @@ packages/db/backups/
 .DS_Store
 Thumbs.db
 samples/
+designs/

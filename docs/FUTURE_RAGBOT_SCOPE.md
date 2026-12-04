@@ -119,6 +119,18 @@ A **Test chat** panel in the portal Dashboard lets a client try their own bot be
 
 Slice (same skeleton as voice phases): portal tab + test-session endpoint + `test` flag threaded through chat/analytics/unanswered; no DB migration (flag on existing rows), no new credentials. Follows V1.5 in build order unless the owner reprioritizes. Acceptance: cross-tenant test session rejected; test traffic absent from analytics/budgets/unanswered; tested answer identical to the same question via the installed snippet.
 
+## Planned client offerings (owner roadmap, 30 Nov 2026)
+
+Five directions, kept separate so each ships and rolls back alone:
+
+1. **Visitor task-performing bot (extends A2 below).** Today's bot answers from knowledge; tomorrow's also *does* — book, track, update — on the client's site when a visitor asks. Same safety shape as tickets: explicit visitor confirmation of a shown payload, server-owned parameters, idempotent submit, receipt + redacted audit. Starts with one action type per pilot (A2 tickets first), then generalizes the action registry. New action types need their own data contract, approval rules, and acceptance criteria — never a generic "do anything" tool.
+2. **Portal test bot (already specified above).** Client tests the bot in-portal before launch. No duplicate spec — see "Portal test bot (test chat)".
+3. **Install verification.** After the client pastes the snippet, the portal must show installed/not-installed per bot — not take their word for it. Widget heartbeats on boot (existing `/m/:botId/status`-style ping, bot-bound, rate-limited); portal reads last-seen per bot and shows green/grey with "last seen" time. No heartbeat for 7 days + active subscription ⇒ flag for provider follow-up. Privacy: heartbeat carries bot id + timestamp only, never visitor data.
+4. **Portal assistant (meta-bot).** A separate agentic helper *inside* the client portal that does the client's own chores on request: "ingest my sitemap", "show unanswered this week", "publish the approved FAQs", "which pages lack coverage?". Same RAG core over portal-visible data, plus a scoped action set bound to the signed-in client's tenant (never cross-tenant, owner-only for mutating actions, every action confirmed + audited). It answers from docs + the client's live data; it never touches visitor sessions.
+5. **Sector bots.** Beyond the blank bot that learns purely from client knowledge: pre-tuned bots per sector (healthcare, real-estate, education, …) that ship with sector vocabulary, typical questions, and guardrails (e.g. no-diagnosis rules for health), onto which the client adds their own knowledge. Client asks for a bot *type*, not just a bot. Sector packs are versioned data + policy overlays, not separate codebases or models — one engine, many packs. Medical/legal packs need compliance review before any pilot.
+
+Order of attack: test bot + install verification first (they de-risk every launch), then sector packs, then the portal assistant, then general visitor tasks — each behind its own flag, each proven on one pilot before wide enablement.
+
 ## Agentic RAG and visitor actions
 
 ### How the patterns compare
