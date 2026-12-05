@@ -49,6 +49,20 @@ interface GeminiContentResponse {
 }
 
 /**
+ * Google's error body (no secrets in it — key travels in the query string,
+ * never in the response). Capped so logs stay readable.
+ */
+async function safeErrorDetail(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: { message?: string; status?: string } };
+    const detail = body?.error?.message ?? body?.error?.status ?? "";
+    return String(detail).slice(0, 300);
+  } catch {
+    return "";
+  }
+}
+
+/**
  * Gemini REST OCR (no extra deps — plain fetch). Used only for scanned/image PDFs
  * when a key is configured; text PDFs never reach it. Paid calls happen only here
  * and only on explicit client ingest of a scanned document.
@@ -80,7 +94,7 @@ export class GeminiOcrProvider implements OcrProvider {
         }),
       },
     );
-    if (!res.ok) throw new Error(`ocr failed: ${res.status}`);
+    if (!res.ok) throw new Error(`ocr failed: ${res.status} ${await safeErrorDetail(res)}`);
     const body = (await res.json()) as GeminiContentResponse;
     if (body.error) throw new Error(`ocr failed: ${body.error.message}`);
     const text = (body.candidates ?? [])

@@ -38,6 +38,17 @@ export class FakeTranscriber implements Transcriber {
 const TRANSCRIBE_PROMPT =
   "Transcribe this audio clip exactly. Return only the spoken words as plain text. If there is no intelligible speech, return an empty string.";
 
+/** Google's error body (no secrets in it). Capped so logs stay readable. */
+async function safeErrorDetail(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: { message?: string; status?: string } };
+    const detail = body?.error?.message ?? body?.error?.status ?? "";
+    return String(detail).slice(0, 300);
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Gemini REST transcription (no extra deps — plain fetch). Paid calls happen
  * only when the server selects this adapter for an explicit visitor clip;
@@ -75,7 +86,7 @@ export class GeminiTranscriber implements Transcriber {
         }),
       },
     );
-    if (!res.ok) throw new Error(`transcribe failed: ${res.status}`);
+    if (!res.ok) throw new Error(`transcribe failed: ${res.status} ${await safeErrorDetail(res)}`);
     const body = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
       error?: { message?: string };
