@@ -233,6 +233,10 @@ export function registerKnowledge(
       });
       audit(ctx, `ingest.${job.status}`, `bot:${bot.botId}`, `${body.key} job:${job.jobId}`);
       if (job.status === "failed") {
+        // Website failures never reached the server log — only the response
+        // carried them. Log the job error (statuses only, never content/keys)
+        // so Render logs show embed/fetch/chunk failures like OCR does.
+        console.error(`ingest failed [${parsed.data.source}]:`, (job.error ?? "unknown").slice(0, 300));
         return reply.status(422).send({ code: "ingest_failed", message: job.error });
       }
       if (job.docId) {

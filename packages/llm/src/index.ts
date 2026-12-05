@@ -601,7 +601,7 @@ export class GeminiLlmProvider implements LlmProvider {
         signal: input.signal,
       },
     );
-    if (!res.ok) throw new Error(`generate failed: ${res.status}`);
+    if (!res.ok) throw new Error(`generate failed: ${res.status} ${await safeErrorDetail(res)}`);
     const body = (await res.json()) as GeminiGenerateResponse;
     if (body.error) throw new Error(`generate failed: ${body.error.message}`);
     const text = (body.candidates ?? [])
@@ -635,7 +635,7 @@ export class GeminiLlmProvider implements LlmProvider {
         }),
       },
     );
-    if (!res.ok) throw new Error(`embed failed: ${res.status}`);
+    if (!res.ok) throw new Error(`embed failed: ${res.status} ${await safeErrorDetail(res)}`);
     const body = (await res.json()) as GeminiBatchEmbedResponse;
     if (body.error) throw new Error(`embed failed: ${body.error.message}`);
     const out = (body.embeddings ?? []).map((e) => e.values ?? []);
