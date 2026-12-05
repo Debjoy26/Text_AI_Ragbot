@@ -6,7 +6,7 @@
 -- Applied identically everywhere by packages/db runner; never dashboard DDL.
 
 CREATE TABLE IF NOT EXISTS voice_settings (
-  bot_id UUID PRIMARY KEY REFERENCES bots(id) ON DELETE CASCADE,
+  bot_id UUID PRIMARY KEY REFERENCES bots(bot_id) ON DELETE CASCADE,
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   allowed BOOLEAN NOT NULL DEFAULT FALSE,
   input BOOLEAN NOT NULL DEFAULT FALSE,
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS voice_settings (
 
 CREATE TABLE IF NOT EXISTS voice_usage_monthly (
   tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  bot_id UUID NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
+  bot_id UUID NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
   month TEXT NOT NULL CHECK (month ~ '^[0-9]{4}-[0-9]{2}$'),
   clips INTEGER NOT NULL DEFAULT 0,
   input_seconds INTEGER NOT NULL DEFAULT 0,
