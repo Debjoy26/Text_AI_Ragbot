@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { WebsiteConfig, WebsiteConfigUpdate } from "@ragbot/shared";
+import { isVoiceEffective, WebsiteConfig, WebsiteConfigUpdate } from "@ragbot/shared";
 import { authenticateClient, authenticateProvider } from "../auth/auth.js";
 import { audit, auditEvents } from "../runtime/tenant.js";
 import type { Stores } from "./store.js";
@@ -266,7 +266,8 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
     const bot = stores.bots.get(botId) || [...stores.bots.values()].find((b) => b.publicWidgetId === botId);
     if (!bot) return reply.status(404).send({ code: "not_found", message: "no such bot" });
     const cfg = getWebsiteConfig(stores, bot.botId);
-    // Only expose public branding fields
+    // Only expose public branding fields + the voice flag (a feature bit, not
+    // a secret) so the widget shows the mic only when this bot can use it.
     return {
       config: {
         displayName: cfg.displayName,
@@ -275,6 +276,7 @@ export function registerWebsiteConfig(app: FastifyInstance, stores: Stores): voi
         placement: cfg.placement,
         startersEnabled: cfg.startersEnabled,
         visibility: cfg.visibility,
+        voiceInput: isVoiceEffective(stores.voiceSettings.get(bot.botId)),
       },
     };
   });

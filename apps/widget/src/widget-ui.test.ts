@@ -207,6 +207,38 @@ describe("widget UI", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    { voiceInput: true, recorder: true, visible: true },
+    { voiceInput: false, recorder: true, visible: false },
+    { voiceInput: true, recorder: false, visible: false },
+  ])("shows the mic only with a capable browser AND voice enabled (voiceInput=$voiceInput)", async ({ voiceInput, recorder, visible }) => {
+    const manifest = { botId: "b1", version: 2, publishedAt: "2026-11-26T00:00:00.000Z", faqs: [], signature: "sig" };
+    const status = { botId: "b1", status: "active", validUntil: new Date(Date.now() + 60_000).toISOString(), manifestMinVersion: 0, signature: "sig" };
+    const config = { displayName: null, welcomeMessage: null, brandColor: null, placement: null, startersEnabled: null, visibility: null, voiceInput };
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown) => {
+      const u = String(url);
+      if (u.includes("/manifest")) return new Response(JSON.stringify(manifest));
+      if (u.includes("/status")) return new Response(JSON.stringify(status));
+      if (u.includes("/config")) return new Response(JSON.stringify({ config }));
+      return new Response(JSON.stringify({ watermark: null }));
+    }));
+    if (recorder) {
+      vi.stubGlobal("MediaRecorder", { isTypeSupported: () => true });
+    }
+    try {
+      document.body.innerHTML = "";
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      const { bootWidget } = await import("./bundle.js");
+      await bootWidget(host, { botId: "b1", cdnBase: "https://cdn.example.com", apiBase: "https://api.example.com" });
+      const root = host.shadowRoot as unknown as ShadowRoot;
+      const mic = root.querySelector(".rb-mic") as HTMLButtonElement;
+      expect(mic.style.display).toBe(visible ? "" : "none");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("voice mic UI (V1.5 M2)", () => {

@@ -56,6 +56,22 @@ describe("provider-owned per-bot appearance", () => {
     expect(clientView.json().config.displayName).toBe("Acme Help");
   });
 
+  it("exposes the voice flag in the public widget config (mic gating)", async () => {
+    const app = buildApp();
+    const botId = await provisionedBot(app);
+    const off = await app.inject({ method: "GET", url: `/m/${botId}/config` });
+    expect(off.statusCode).toBe(200);
+    expect(off.json().config.voiceInput).toBe(false);
+
+    await app.inject({ method: "POST", url: `/p/bots/${botId}/voice`, headers: { authorization: PROVIDER }, payload: { allowed: true } });
+    await app.inject({ method: "POST", url: `/c/bots/${botId}/voice`, headers: { authorization: clientAuth }, payload: { input: true } });
+    const on = await app.inject({ method: "GET", url: `/m/${botId}/config` });
+    expect(on.json().config.voiceInput).toBe(true);
+
+    const missing = await app.inject({ method: "GET", url: "/m/nope/config" });
+    expect(missing.statusCode).toBe(404);
+  });
+
   it("scopes analytics per bot — sibling bots never inflate each other's counts", async () => {
     const app = buildApp();
     const botA = await provisionedBot(app);

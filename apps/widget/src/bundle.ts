@@ -244,6 +244,9 @@ export async function bootWidget(host: HTMLElement, args: BootArgs): Promise<voi
     return;
   }
   ui.setState("ready");
+  // The mic shows only when the browser can record AND this bot has voice on;
+  // anything else keeps the typing-only experience (no dead buttons).
+  ui.setMicSupported(pickMime() !== null && websiteConfig?.voiceInput === true);
   // Opens only on click: panel starts minimized, btn expands on click (see ui.ts btn handler).
   if (websiteConfig) ui.applyConfig({ displayName: websiteConfig.displayName, brandColor: websiteConfig.brandColor, placement: websiteConfig.placement });
   ui.setVisible(websiteConfig?.visibility !== false);
